@@ -858,13 +858,8 @@
         c.fillRect(x - size * 1.3, y - size * 1.3, size * 2.6, size * 2.6);
         c.restore();
       } else if (body.companion) {
-        // The companion's light still needs the same broad atmospheric halo;
-        // the fused sprite itself is drawn once, by the lead body.
-        const halo = sunBloom(body, false);
-        c.drawImage(halo.canvas, x - halo.reach, y - halo.reach, halo.reach * 2, halo.reach * 2);
+        // The companion is part of the fused sprite and is drawn by the lead.
       } else if (lead && sunsTexture) {
-        const halo = sunBloom(body, false);
-        c.drawImage(halo.canvas, x - halo.reach, y - halo.reach, halo.reach * 2, halo.reach * 2);
         // One sprite for the contact binary. Measured on the 192px asset:
         // Mora's white core is centred at (96, 97.5) with radius 27.
         const scale = size / 27;
@@ -894,8 +889,19 @@
     const tint=body.color, pearl=blend(tint,body.moon?[230,255,240]:[255,253,241],body.moon?.26:.68);
     c.translate(256,256);
     c.globalCompositeOperation='lighter';
-    glow(c,0,0,235,tint,.22);
-    glow(c,0,0,89,pearl,.36);
+    if(body.moon){
+      glow(c,0,0,235,tint,.22);
+      glow(c,0,0,89,pearl,.36);
+    }else{
+      // For the sun pair the bloom is part of the anamorphic plate: a soft
+      // horizontal ellipse that the streak grows out of, plus a compact core.
+      glow(c,0,0,92,tint,.24);
+      c.save();
+      c.scale(2.4,.8);
+      glow(c,0,0,100,tint,.5);
+      glow(c,0,0,54,pearl,.5);
+      c.restore();
+    }
     function ray(angle,length,halfWidth,tone,power){
       c.save();
       c.rotate(angle);
@@ -904,9 +910,18 @@
       c.restore();
     }
     // Only the anamorphic streak and the soft veil remain in the lens plate;
-    // the star itself is part of the sun bloom and hides behind clouds.
-    ray(-.037,251,13,tint,.36);
-    ray(-.037,235,2.35,pearl,.91);
+    // the star itself is part of the sun sprite and hides behind clouds.
+    if(body.moon){
+      ray(-.037,251,13,tint,.36);
+      ray(-.037,235,2.35,pearl,.91);
+    }else{
+      // The sun's flare is a wider, softer band. Its white spine fades into
+      // the anamorphic bloom instead of drawing a hard line across it.
+      ray(-.037,251,18,tint,.4);
+      ray(-.037,251,42,tint,.16);
+      ray(-.037,238,2.8,pearl,.66);
+      ray(-.037,248,9,pearl,.24);
+    }
     return c.canvas;
   }
   function makeLens(w,canvas) {
