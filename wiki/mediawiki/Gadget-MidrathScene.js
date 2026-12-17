@@ -951,7 +951,7 @@
     c.globalCompositeOperation = 'source-over';
     // The sprite already carries a rim; keep the extra layer as a small halo
     // rather than enlarging the hot core into a red disc.
-    const result = { canvas: c.canvas, k: 1.65 };
+    const result = { canvas: c.canvas, k: 1.3 };
     sunAuraCache.set(key, result);
     return result;
   }
@@ -1205,7 +1205,7 @@
         c.drawImage(aura.canvas, x - 96 * scale * k, y - 97.5 * scale * k, 192 * scale * k, 192 * scale * k);
         c.restore();
         const glare = glareSprite(body);
-        const reach = 320;
+        const reach = 218;
         c.save();
         c.globalCompositeOperation = 'screen';
         c.drawImage(glare, x - reach, y - reach, reach * 2, reach * 2);
