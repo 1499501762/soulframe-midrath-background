@@ -955,63 +955,19 @@
     sunAuraCache.set(key, result);
     return result;
   }
-  // Saphene's outer layers are torn away and pulled into Mora. The stream is a
-  // soft blue cone with a white-hot core and a diffuse corona; its white core
-  // and sparks are animated so the connection never freezes.
-  const transferConeCache = new Map();
-  function transferCone(r0, r1, length) {
-    const key = [r0, r1, length].map((v) => v.toFixed(2)).join(':');
-    if (transferConeCache.has(key)) return transferConeCache.get(key);
-    const pad = 7;
-    const half = Math.max(r0, r1) + pad;
-    const width = length + pad * 2;
-    const scale = 4;
-    const c = buffer(width * scale, half * 2 * scale);
-    const left = pad * scale,
-      center = half * scale;
-    const frustum = (near, far, fill, alpha, blur) => {
-      c.filter = 'blur(' + blur * scale + 'px)';
-      c.fillStyle = rgb(fill, alpha);
-      c.beginPath();
-      c.moveTo(left, center - near * scale);
-      c.lineTo(left + length * scale, center - far * scale);
-      c.lineTo(left + length * scale, center + far * scale);
-      c.lineTo(left, center + near * scale);
-      c.closePath();
-      c.fill();
-    };
-    // Soft blue envelope, saturated blue body, pale core and white-hot center.
-    frustum(r0 * 1.04, r1 * 1.04, [54, 132, 255], 0.3, 4.4);
-    frustum(r0, r1, [78, 160, 255], 0.55, 2.7);
-    frustum(r0 * 0.68, r1 * 0.68, [196, 237, 255], 0.85, 2);
-    frustum(r0 * 0.42, r1 * 0.42, [255, 255, 255], 1, 1.5);
-    c.filter = 'none';
-    const result = { canvas: c.canvas, pad, half, width, height: half * 2 };
-    transferConeCache.set(key, result);
-    return result;
-  }
-  const plasmaRandom = random(9041);
-  const plasmaSparks = Array.from({ length: 32 }, () => ({
-    phase: plasmaRandom(),
-    speed: 0.2 + plasmaRandom() * 0.18,
-    lane: (plasmaRandom() - 0.5) * 2,
-    size: 0.25 + plasmaRandom() * 0.5,
-    stretch: 1.3 + plasmaRandom() * 0.6,
-    wobble: 0.6 + plasmaRandom() * 1.1,
-    offset: plasmaRandom() * 2 * PI,
+  // Saphene spills three slow, writhing lightning strands into Mora. Each has
+  // a white-hot core inside a diffuse blue halo. They fan radially from the
+  // blue star; the authentic bridge plate beneath keeps the two suns fused.
+  const lightningRandom = random(9041);
+  const lightningSegments = 22;
+  const lightningStrands = Array.from({ length: 3 }, (_, lane) => ({
+    lane: lane - 1,
+    spread: 0.86 + lightningRandom() * 0.26,
+    phase: lightningRandom() * 2 * PI,
+    phase2: lightningRandom() * 2 * PI,
+    drift: 0.7 + lightningRandom() * 0.3,
+    jitter: Array.from({ length: lightningSegments + 1 }, () => lightningRandom() - 0.5),
   }));
-  const plasmaSpriteCache = new Map();
-  function plasmaSprite(color, white = 0.62) {
-    const key = color.join(',') + ':' + white;
-    if (plasmaSpriteCache.has(key)) return plasmaSpriteCache.get(key);
-    const c = buffer(64, 64);
-    c.globalCompositeOperation = 'lighter';
-    glow(c, 32, 32, 30, color, 0.78);
-    if (white > 0) glow(c, 32, 32, 14, [233, 249, 255], 0.62 * white);
-    const sprite = c.canvas;
-    plasmaSpriteCache.set(key, sprite);
-    return sprite;
-  }
   function plasmaTransfer(c, lead, companion, time) {
     if (!companion || c.globalAlpha < 0.01) return;
     const base = c.globalAlpha;
@@ -1019,46 +975,132 @@
       dy = lead.y - companion.y;
     const distance = Math.hypot(dx, dy);
     if (distance < 1) return;
-    const ux = dx / distance,
-      uy = dy / distance;
-    const startX = companion.x + ux * companion.size * 0.8,
-      startY = companion.y + uy * companion.size * 0.8;
-    const endX = lead.x - ux * lead.size * 0.8,
-      endY = lead.y - uy * lead.size * 0.8;
-    const length = Math.hypot(endX - startX, endY - startY);
-    if (length < 1) return;
-    // Narrow end is slightly under Saphene's diameter. The wide end is only a
-    // little wider and stays far below Mora's diameter.
-    const r0 = companion.size * 0.84,
-      r1 = companion.size * 0.96;
-    const cone = transferCone(r0, r1, length);
-    const blue = plasmaSprite([110, 195, 255], 0.85);
+    const fan = companion.size * 1.75;
+    const passes = [
+      [15, [36, 110, 255], 0.06],
+      [9, [54, 140, 255], 0.18],
+      [4.6, [100, 185, 255], 0.55],
+      [2.4, [210, 240, 255], 0.85],
+      [1.4, [255, 255, 255], 0.96],
+    ];
     c.save();
-    c.translate(startX, startY);
+    c.translate(companion.x, companion.y);
     c.rotate(Math.atan2(dy, dx));
     c.globalCompositeOperation = 'source-over';
-    c.globalAlpha = base * 0.92;
-    c.drawImage(cone.canvas, -cone.pad, -cone.half, cone.width, cone.height);
-    for (const spark of plasmaSparks) {
-      const t = (time * spark.speed + spark.phase) % 1;
-      const arc = Math.sin(PI * t);
-      const half = r0 + (r1 - r0) * t;
-      const radius = half * (0.22 + spark.size * 0.22);
-      const lane = spark.lane * Math.max(0, half * 0.82 - radius * 0.6);
-      const x = t * length;
-      const y =
-        lane * (0.75 + 0.25 * arc) +
-        Math.sin(time * spark.wobble + spark.offset + t * 4) * radius * 0.15;
-      const fade = Math.pow(arc, 0.65);
-      const shimmer = 0.72 + 0.28 * Math.sin(time * (0.9 + spark.wobble * 0.3) + spark.offset * 2);
-      c.save();
-      c.translate(x, y);
-      c.scale(spark.stretch, 0.92);
-      c.globalAlpha = base * fade * shimmer * 0.52;
-      c.drawImage(blue, -radius, -radius, radius * 2, radius * 2);
-      c.restore();
+    c.lineCap = 'round';
+    c.lineJoin = 'round';
+    const points = new Array(lightningSegments + 1);
+    for (const bolt of lightningStrands) {
+      for (let i = 0; i <= lightningSegments; i++) {
+        const t = i / lightningSegments;
+        const env = Math.sin(PI * t);
+        const lane = bolt.lane * fan * bolt.spread * t;
+        const jag = bolt.jitter[i] * 3.0 * env;
+        const wave =
+          Math.sin(time * bolt.drift + i * 0.9 + bolt.phase) * 1.8 * env +
+          Math.sin(time * bolt.drift * 1.6 - i * 1.7 + bolt.phase2) * 1.1 * env;
+        points[i] = [t * distance, lane + jag + wave];
+      }
+      for (const [width, color, alpha] of passes) {
+        c.globalAlpha = base * alpha;
+        c.lineWidth = width;
+        c.strokeStyle = rgb(color, 1);
+        c.beginPath();
+        c.moveTo(points[0][0], points[0][1]);
+        for (let i = 1; i <= lightningSegments; i++) c.lineTo(points[i][0], points[i][1]);
+        c.stroke();
+      }
     }
     c.restore();
+  }
+  // The sprite carries a painted bridge. Remove only that corridor, leaving
+  // both star cores intact, so the live transfer can sit behind the pair.
+  const cleanSunsCache = new WeakMap();
+  function cleanSuns(texture) {
+    if (!texture || !texture.width || !texture.height) return texture;
+    if (cleanSunsCache.has(texture)) return cleanSunsCache.get(texture);
+    const clean = buffer(192, 192);
+    clean.drawImage(texture, 0, 0, 192, 192);
+    const erase = buffer(192, 192);
+    erase.filter = 'blur(3px)';
+    erase.strokeStyle = '#fff';
+    erase.lineWidth = 60;
+    erase.beginPath();
+    erase.moveTo(96, 97.5);
+    erase.lineTo(145.87, 134.63);
+    erase.stroke();
+    erase.filter = 'none';
+    erase.globalCompositeOperation = 'destination-out';
+    erase.beginPath();
+    erase.arc(96, 97.5, 28.5, 0, 2 * PI);
+    erase.fill();
+    erase.beginPath();
+    erase.arc(145.87, 134.63, 17, 0, 2 * PI);
+    erase.fill();
+    clean.globalCompositeOperation = 'destination-out';
+    clean.drawImage(erase.canvas, 0, 0);
+    clean.globalCompositeOperation = 'source-over';
+    clean.canvas.midrathSource = texture;
+    cleanSunsCache.set(texture, clean.canvas);
+    return clean.canvas;
+  }
+  // Keep the real plasma fan on its own transparent plate. The cleaned base
+  // and this plate are complements, so the sun pair keeps its original fusion
+  // while the live layer can be animated behind the stars.
+  const plasmaBridgeCache = new WeakMap();
+  function plasmaBridge(texture) {
+    if (!texture || !texture.width || !texture.height) return null;
+    if (plasmaBridgeCache.has(texture)) return plasmaBridgeCache.get(texture);
+    const bridge = buffer(192, 192);
+    bridge.drawImage(texture, 0, 0, 192, 192);
+    const mask = buffer(192, 192);
+    mask.filter = 'blur(3px)';
+    mask.strokeStyle = '#fff';
+    mask.lineWidth = 60;
+    mask.beginPath();
+    mask.moveTo(96, 97.5);
+    mask.lineTo(145.87, 134.63);
+    mask.stroke();
+    mask.filter = 'none';
+    mask.globalCompositeOperation = 'destination-out';
+    mask.beginPath();
+    mask.arc(96, 97.5, 28.5, 0, 2 * PI);
+    mask.fill();
+    mask.beginPath();
+    mask.arc(145.87, 134.63, 17, 0, 2 * PI);
+    mask.fill();
+    bridge.globalCompositeOperation = 'destination-in';
+    bridge.drawImage(mask.canvas, 0, 0);
+    bridge.globalCompositeOperation = 'source-over';
+    plasmaBridgeCache.set(texture, bridge.canvas);
+    return bridge.canvas;
+  }
+  // Enlarge only Mora's hot disc, not the pair's baked corona. The corona
+  // layers keep their previous size, so the larger sun makes them relatively
+  // smaller without scaling the plasma fan.
+  const SUN_CORE_SCALE = 1.25;
+  const sunCoreCache = new WeakMap();
+  function sunCoreOverlay(texture) {
+    if (!texture || !texture.width || !texture.height) return null;
+    if (sunCoreCache.has(texture)) return sunCoreCache.get(texture);
+    const c = buffer(192, 192);
+    c.save();
+    c.translate(96, 97.5);
+    c.scale(SUN_CORE_SCALE, SUN_CORE_SCALE);
+    c.translate(-96, -97.5);
+    c.drawImage(texture, 0, 0, 192, 192);
+    c.restore();
+    c.globalCompositeOperation = 'destination-in';
+    const r = 27 * SUN_CORE_SCALE;
+    const mask = c.createRadialGradient(96, 97.5, r * 0.92, 96, 97.5, r * 1.04);
+    mask.addColorStop(0, 'rgba(255,255,255,1)');
+    mask.addColorStop(0.65, 'rgba(255,255,255,1)');
+    mask.addColorStop(1, 'rgba(255,255,255,0)');
+    c.fillStyle = mask;
+    c.fillRect(0, 0, 192, 192);
+    c.globalCompositeOperation = 'source-over';
+    sunCoreCache.set(texture, c.canvas);
+    return c.canvas;
   }
   function drawBodies(c, bodies, cover, moonTexture, sunsTexture, time = 0) {
     const companion = bodies.find((body) => body.companion);
@@ -1089,28 +1131,37 @@
         c.drawImage(bloom.canvas, x - bloom.reach, y - bloom.reach, bloom.reach * 2, bloom.reach * 2);
       } else if (lead && sunsTexture) {
         // One sprite for the contact binary. Measured on the 192px asset:
-        // Mora's white core is centred at (96, 97.5) with radius 27.
+        // Mora's white core is centred at (96, 97.5) with radius 27. The real
+        // plasma fan is split onto its own plate and drawn behind the stars.
+        const source = cleanSuns(sunsTexture);
         const scale = size / 27;
         const art = 192 * scale;
-        c.drawImage(sunsTexture, x - 96 * scale, y - 97.5 * scale, art, art);
-        // The extracted corona is screen-blended over the sprite instead of
-        // hiding behind it, so its heat melts into the core and the lens bloom.
-        const aura = sunAura(sunsTexture, body);
+        // Keep the previous coronal footprint, but put that bloom behind the
+        // live transfer so the plasma streams are not washed out. The stars
+        // themselves, and Mora's enlarged hot disc, are drawn after it.
+        const aura = sunAura(source, body);
         const k = aura.k;
         c.save();
         c.globalCompositeOperation = 'screen';
         c.drawImage(aura.canvas, x - 96 * scale * k, y - 97.5 * scale * k, 192 * scale * k, 192 * scale * k);
         c.restore();
-        // The diffuse halo and horizontal flare live with the sun, under the
-        // cloud banks, so thin cloud tints and veils them together. Only the
-        // internal ghost chain remains in the lens plate above the clouds.
         const glare = glareSprite(body);
-        const reach = size === 14 ? 213 : 256;
+        const reach = 256;
         c.save();
         c.globalCompositeOperation = 'screen';
         c.drawImage(glare, x - reach, y - reach, reach * 2, reach * 2);
         c.restore();
+        const bridge = plasmaBridge(sunsTexture);
+        if (bridge) c.drawImage(bridge, x - 96 * scale, y - 97.5 * scale, art, art);
         plasmaTransfer(c, body, companion, time);
+        c.drawImage(source, x - 96 * scale, y - 97.5 * scale, art, art);
+        const core = sunCoreOverlay(sunsTexture);
+        if (core) {
+          c.save();
+          c.globalCompositeOperation = 'screen';
+          c.drawImage(core, x - 96 * scale, y - 97.5 * scale, art, art);
+          c.restore();
+        }
       } else {
         const bloom = sunBloom(body);
         c.drawImage(bloom.canvas, x - bloom.reach, y - bloom.reach, bloom.reach * 2, bloom.reach * 2);

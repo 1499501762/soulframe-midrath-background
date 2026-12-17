@@ -572,7 +572,8 @@ test('Citizen view mounts once, pauses in the background, preserves the pause pr
           if (canvas.className === 'sf-landscape') {
             if (!calls.length) skies.push(img);
             calls.push([img.width, img.height, ...args]);
-            if (img.url && img.url.includes('Midrath-Suns.webp')) sunPair.push(args);
+            const sunSource = img.url || img.midrathSource?.url;
+            if (sunSource && sunSource.includes('Midrath-Suns.webp')) sunPair.push(args);
           }
         },
         createLinearGradient: () => ({ addColorStop: noop }),
