@@ -2335,9 +2335,12 @@
       return palettes.get(cold);
     }
     let winter = initialWinter;
-    let [subject, tree, flowers, clouds, clouds2, clouds3, clouds4, ice, action] = await seasonFiles(winter);
-    const moonTexture = await load(url('Midrath-Moon.webp'));
-    const sunsTexture = await load(url('Midrath-Suns.webp'));
+    const [layers, moonTexture, sunsTexture] = await Promise.all([
+      seasonFiles(winter),
+      load(url('Midrath-Moon.webp')),
+      load(url('Midrath-Suns.webp')),
+    ]);
+    let [subject, tree, flowers, clouds, clouds2, clouds3, clouds4, ice, action] = layers;
     let seasonRevision = 0;
     const ctx = buffer(1, 1),
       canvas = ctx.canvas;

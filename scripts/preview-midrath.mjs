@@ -2,6 +2,7 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, resolve } from 'node:path';
+import { gzipSync } from 'node:zlib';
 
 const types = { '.js': 'text/javascript', '.webp': 'image/webp', '.css': 'text/css', '.html': 'text/html' };
 const files = new Set([
@@ -24,7 +25,18 @@ createServer(async (req, res) => {
   if (!files.has(path)) return res.writeHead(404).end();
   try {
     const bytes = await readFile(resolve(import.meta.dirname, '..', '.' + path));
-    res.writeHead(200, { 'Content-Type': types[extname(path)], 'Cache-Control': 'no-store' }).end(bytes);
+    const ext = extname(path);
+    const headers = { 'Content-Type': types[ext], 'Cache-Control': 'no-store' };
+    let body = bytes;
+    if (
+      (ext === '.js' || ext === '.css' || ext === '.html') &&
+      /\bgzip\b/.test(req.headers['accept-encoding'] || '')
+    ) {
+      body = gzipSync(bytes);
+      headers['Content-Encoding'] = 'gzip';
+      headers.Vary = 'Accept-Encoding';
+    }
+    res.writeHead(200, headers).end(body);
   } catch {
     res.writeHead(404).end();
   }
