@@ -833,8 +833,12 @@ test('textures persist in Cache Storage across page views and stale caches are d
   assert.equal(fetched[0].url, 'Special:Redirect/file/Midrath-Rest.webp');
   assert.equal(fetched[0].options.credentials, 'same-origin');
   assert.equal(put.length, 1);
-  assert.deepEqual(opened, ['sf-midrath-textures-v2']);
-  assert.deepEqual(deletedCaches, ['sf-midrath-textures-v0', 'sf-midrath-textures-v1']);
+  assert.deepEqual(opened, ['sf-midrath-textures-v3']);
+  assert.deepEqual(deletedCaches, [
+    'sf-midrath-textures-v0',
+    'sf-midrath-textures-v1',
+    'sf-midrath-textures-v2',
+  ]);
   assert.equal(first.url, 'blob:test/Midrath-Rest.webp');
   assert.deepEqual(images, ['blob:test/Midrath-Rest.webp']);
   assert.deepEqual(revoked, ['blob:test/Midrath-Rest.webp']);

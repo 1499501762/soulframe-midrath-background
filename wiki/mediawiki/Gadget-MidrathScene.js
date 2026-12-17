@@ -27,7 +27,7 @@
   // keep the downloaded blobs in Cache Storage across page views. Bump the
   // version whenever the WebP files are replaced; older caches are dropped.
   const TEXTURE_CACHE_PREFIX = 'sf-midrath-textures-v';
-  const TEXTURE_CACHE_VERSION = 2;
+  const TEXTURE_CACHE_VERSION = 3;
   const TEXTURE_CACHE_NAME = TEXTURE_CACHE_PREFIX + TEXTURE_CACHE_VERSION;
   let textureCachePromise = null;
   // Reading mode: pull the near subject toward the lower-left and the far grove

@@ -225,6 +225,23 @@ for (let f = 0; f < n; f++) {
     }
 }
 
+// A slight premultiplied feather keeps the 4K silhouette from reading as a
+// hard cutout when the 96px cells are drawn at 48px. Feather each cell
+// separately so neighbouring frames cannot bleed into each other.
+for (let f = 0; f < n; f++) {
+  const tile = Buffer.alloc(cell * cell * 4);
+  const ox = (f % cols) * cell,
+    oy = Math.floor(f / cols) * cell;
+  for (let y = 0; y < cell; y++) {
+    const from = 4 * (ox + (oy + y) * w);
+    pixels.copy(tile, y * cell * 4, from, from + cell * 4);
+  }
+  feather(tile, cell, cell, 1.8, 0.13);
+  for (let y = 0; y < cell; y++) {
+    const to = 4 * (ox + (oy + y) * w);
+    tile.copy(pixels, to, y * cell * 4, (y + 1) * cell * 4);
+  }
+}
 // At 4.5s the upper vane is silhouetted against the sky. Undo the
 // foreshortening and remove the smoke gradient using the sky beside the spar.
 const sail = run([
