@@ -2323,24 +2323,54 @@
   }
   async function create(host, url, initial = null, initialWinter = SITE_WINTER) {
     const palettes = new Map();
-    function seasonFiles(cold) {
+    // The first cloud phase is enough for a complete-looking first frame. The
+    // other three are requested only after the core scene has loaded, then
+    // merged into the running crossfade without re-fetching anything else.
+    function seasonSet(cold) {
       if (!palettes.has(cold)) {
-        const names = ['Rest', 'Grove', 'Thistles', 'Clouds', 'Clouds2', 'Clouds3', 'Clouds4'];
-        if (cold) names.push('Reeds', 'Motion');
         const prefix = cold ? 'Midrath-Winter-' : 'Midrath-';
-        const group = Promise.all(names.map((part) => load(url(prefix + part + '.webp'))));
-        palettes.set(cold, group);
-        group.catch(() => palettes.delete(cold));
+        const names = ['Rest', 'Grove', 'Thistles', 'Clouds'];
+        if (cold) names.push('Reeds', 'Motion');
+        const requests = Object.fromEntries(
+          names.map((part) => [part, load(url(prefix + part + '.webp'))])
+        );
+        const core = Promise.all(names.map((part) => requests[part])).then((images) =>
+          Object.fromEntries(names.map((part, i) => [part, images[i]]))
+        );
+        const set = { prefix, core, extra: null };
+        palettes.set(cold, set);
+        core.catch(() => palettes.delete(cold));
       }
       return palettes.get(cold);
     }
+    function seasonExtras(set) {
+      if (!set.extra) {
+        const names = ['Clouds2', 'Clouds3', 'Clouds4'];
+        set.extra = Promise.all(names.map((part) => load(url(set.prefix + part + '.webp')))).then((images) =>
+          Object.fromEntries(names.map((part, i) => [part, images[i]]))
+        );
+        set.extra.catch(() => {
+          set.extra = null;
+        });
+      }
+      return set.extra;
+    }
     let winter = initialWinter;
-    const [layers, moonTexture, sunsTexture] = await Promise.all([
-      seasonFiles(winter),
+    const initialSet = seasonSet(winter);
+    const [core, moonTexture, sunsTexture] = await Promise.all([
+      initialSet.core,
       load(url('Midrath-Moon.webp')),
       load(url('Midrath-Suns.webp')),
     ]);
-    let [subject, tree, flowers, clouds, clouds2, clouds3, clouds4, ice, action] = layers;
+    let subject = core.Rest,
+      tree = core.Grove,
+      flowers = core.Thistles,
+      clouds = core.Clouds,
+      clouds2 = null,
+      clouds3 = null,
+      clouds4 = null,
+      ice = core.Reeds,
+      action = core.Motion;
     let seasonRevision = 0;
     const ctx = buffer(1, 1),
       canvas = ctx.canvas;
@@ -2399,7 +2429,7 @@
       );
       const lights = sourceLights(w, hour, L.clouds);
       const grassTile = (img) => (winter ? illuminate(lightTile(frosted(img, L)), lights) : lightTile(img));
-      const cloudFrames = [clouds, clouds2, clouds3, clouds4].map((img) =>
+      const cloudFrames = [clouds, clouds2, clouds3, clouds4].filter(Boolean).map((img) =>
         winter
           ? cloudAtlas(img, L, lights)
           : colorize(img, blend(L.white, L.mid, L.clouds * 0.42), L.mid, 0.14)
@@ -2741,6 +2771,18 @@
     if (!document.documentElement.hasAttribute('data-midrath-preview')) {
       observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
     }
+    function startExtras(set, revision) {
+      seasonExtras(set)
+        .then((extra) => {
+          if (stopped || revision !== seasonRevision) return;
+          clouds2 = extra.Clouds2;
+          clouds3 = extra.Clouds3;
+          clouds4 = extra.Clouds4;
+          cache = null;
+          schedule();
+        })
+        .catch(() => {});
+    }
     resize();
     schedule();
     host.prepend(canvas);
@@ -2748,6 +2790,7 @@
     document.addEventListener('visibilitychange', schedule);
     motion.addEventListener('change', schedule);
     black.addEventListener('change', schedule);
+    startExtras(initialSet, 0);
     return {
       set(next) {
         if (next && (!Object.hasOwn(weather, next.preset) || !(next.hour >= 0 && next.hour < 24))) return;
@@ -2755,14 +2798,22 @@
         schedule();
       },
       async winter(value) {
-        const revision = ++seasonRevision;
         if (winter === value) return;
-        const layers = await seasonFiles(value);
+        const revision = ++seasonRevision;
+        const set = seasonSet(value);
+        const core = await set.core;
         if (stopped || revision !== seasonRevision) return;
-        [subject, tree, flowers, clouds, clouds2, clouds3, clouds4, ice, action] = layers;
+        subject = core.Rest;
+        tree = core.Grove;
+        flowers = core.Thistles;
+        clouds = core.Clouds;
+        clouds2 = clouds3 = clouds4 = null;
+        ice = core.Reeds;
+        action = core.Motion;
         winter = value;
         cache = null;
         schedule();
+        startExtras(set, revision);
       },
       pause(value) {
         paused = value;
