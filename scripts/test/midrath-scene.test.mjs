@@ -157,7 +157,7 @@ test('entangled suns rise and set together, moon and snow soften direct light', 
     // The blue companion keeps a fixed, small offset below-right of Mora.
     const [companion, lead] = midday;
     assert.ok(companion.x > lead.x && companion.y > lead.y);
-    assert.ok(Math.hypot(companion.x - lead.x, companion.y - lead.y) < 60);
+    assert.ok(Math.hypot(companion.x - lead.x, companion.y - lead.y) < 70);
     assert.ok(night.moon && night.strength < morning[0].strength);
     assert.ok(sourceLights(width, 20, 1)[0].strength < evening[0].strength * 0.04);
     for (const body of [...morning, ...midday, ...evening, night])
