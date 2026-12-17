@@ -893,13 +893,15 @@
         // Mora's white core is centred at (96, 97.5) with radius 27.
         const scale = size / 27;
         const art = 192 * scale;
+        c.drawImage(sunsTexture, x - 96 * scale, y - 97.5 * scale, art, art);
+        // The extracted corona is screen-blended over the sprite instead of
+        // hiding behind it, so its heat melts into the core and the lens bloom.
         const aura = sunAura(sunsTexture, body);
         const k = aura.k;
         c.save();
         c.globalCompositeOperation = 'screen';
         c.drawImage(aura.canvas, x - 96 * scale * k, y - 97.5 * scale * k, 192 * scale * k, 192 * scale * k);
         c.restore();
-        c.drawImage(sunsTexture, x - 96 * scale, y - 97.5 * scale, art, art);
       } else {
         const bloom = sunBloom(body);
         c.drawImage(bloom.canvas, x - bloom.reach, y - bloom.reach, bloom.reach * 2, bloom.reach * 2);
@@ -950,12 +952,11 @@
       ray(-.037,251,13,tint,.36);
       ray(-.037,235,2.35,pearl,.91);
     }else{
-      // The sun's flare is a wider, softer band. Its white spine fades into
-      // the anamorphic bloom instead of drawing a hard line across it.
-      ray(-.037,251,18,tint,.4);
-      ray(-.037,251,42,tint,.16);
-      ray(-.037,238,2.8,pearl,.66);
-      ray(-.037,248,9,pearl,.24);
+      // The sun's flare is a wide soft band only. There is no hard white spine:
+      // it grows out of the same anamorphic bloom and melts into the corona.
+      ray(-.037,251,21,tint,.42);
+      ray(-.037,251,46,tint,.17);
+      ray(-.037,246,10,pearl,.27);
     }
     return c.canvas;
   }
@@ -2425,7 +2426,7 @@
         if (winter === value) return;
         const layers = await seasonFiles(value);
         if (stopped || revision !== seasonRevision) return;
-        [subject, tree, flowers, clouds, ice, action] = layers;
+        [subject, tree, flowers, clouds, clouds2, ice, action] = layers;
         winter = value;
         cache = null;
         schedule();
