@@ -22,8 +22,8 @@
   const CLOUD_CHURN_SECONDS = 40;
   // Reading mode: pull the near subject toward the lower-left and the far grove
   // toward the lower-right, away from the 1080px article column.
-  const READ_SUBJECT_SCALE = 0.9;
-  const READ_GROVE_SCALE = 0.92;
+  const READ_SUBJECT_SCALE = 0.86;
+  const READ_GROVE_SCALE = 0.88;
   function readingMode() {
     return !!(
       typeof document !== 'undefined' &&
