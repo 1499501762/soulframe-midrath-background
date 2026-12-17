@@ -5,6 +5,7 @@
     pause = el('pause'),
     live = el('live');
   const hour = el('hour'),
+    cloud = el('cloud'),
     preset = el('preset');
   const article = document.querySelector('main');
   let sync = false,
@@ -15,6 +16,7 @@
     hour: Number(hour.value) / 60,
     preset: preset.value,
   });
+  scene.cloudRate(Number(cloud.value));
   el('status').hidden = true;
   const season = el('season');
   let winter = api.siteWinter;
@@ -62,6 +64,7 @@
     display();
   }
   hour.oninput = preset.onchange = () => control(false);
+  cloud.onchange = () => scene.cloudRate(Number(cloud.value));
   live.onclick = () => control(!sync);
   read.onclick = () => {
     article.hidden = !article.hidden;

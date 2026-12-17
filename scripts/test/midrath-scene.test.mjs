@@ -45,21 +45,21 @@ test('scene follows the wiki clock and all 8 presets over one month', () => {
   }
   assert.deepEqual([...ids].sort(), Object.keys(api.weather).sort());
 });
-test('each season separately fits 480 KiB and the gadget files are present', () => {
+test('each season separately fits 640 KiB and the gadget files are present', () => {
   for (const suffix of ['css', 'js']) {
     assert.ok(existsSync(resolve(import.meta.dirname, '../../wiki/mediawiki/Gadget-MidrathScene.' + suffix)));
   }
-  const bytes = ['Rest', 'Grove', 'Thistles', 'Clouds', 'Clouds2'].map((part) => {
+  const bytes = ['Rest', 'Grove', 'Thistles', 'Clouds', 'Clouds2', 'Clouds3', 'Clouds4'].map((part) => {
     const file = readFileSync(resolve(import.meta.dirname, '../../assets/midrath/Midrath-' + part + '.webp'));
     assert.equal(file.toString('ascii', 8, 12), 'WEBP');
     return file.length;
   });
-  assert.ok(bytes.reduce((a, b) => a + b) < 480 * 1024);
+  assert.ok(bytes.reduce((a, b) => a + b) < 640 * 1024);
   const moon = readFileSync(resolve(import.meta.dirname, '../../assets/midrath/Midrath-Moon.webp'));
   assert.equal(moon.toString('ascii', 8, 12), 'WEBP');
   const suns = readFileSync(resolve(import.meta.dirname, '../../assets/midrath/Midrath-Suns.webp'));
   assert.equal(suns.toString('ascii', 8, 12), 'WEBP');
-  const cold = ['Rest', 'Grove', 'Clouds', 'Clouds2', 'Reeds', 'Thistles', 'Motion'].map((part) => {
+  const cold = ['Rest', 'Grove', 'Clouds', 'Clouds2', 'Clouds3', 'Clouds4', 'Reeds', 'Thistles', 'Motion'].map((part) => {
     const file = readFileSync(
       resolve(import.meta.dirname, '../../assets/midrath/winter/Midrath-Winter-' + part + '.webp')
     );
@@ -67,6 +67,8 @@ test('each season separately fits 480 KiB and the gadget files are present', () 
     const shapes = {
       Clouds: [1088, 1044],
       Clouds2: [1088, 1044],
+      Clouds3: [1088, 1044],
+      Clouds4: [1088, 1044],
       Reeds: [590, 642],
       Motion: [640, 672],
       Grove: [1232, 480],
@@ -79,8 +81,8 @@ test('each season separately fits 480 KiB and the gadget files are present', () 
     }
     return file.length;
   });
-  assert.ok(cold.reduce((a, b) => a + b) + moon.length + suns.length < 480 * 1024);
-  assert.ok(bytes.reduce((a, b) => a + b) + moon.length + suns.length < 480 * 1024);
+  assert.ok(cold.reduce((a, b) => a + b) + moon.length + suns.length < 640 * 1024);
+  assert.ok(bytes.reduce((a, b) => a + b) + moon.length + suns.length < 640 * 1024);
 });
 // Exercise internal geometry without exposing a testing API in the gadget.
 function optics() {
@@ -610,11 +612,12 @@ test('Citizen view mounts once, pauses in the background, preserves the pause pr
   assert.equal(log[0].className, 'sf-landscape');
   assert.ok(log[0].width * log[0].height <= 1440000);
   assert.equal(timers.size, 1);
-  assert.equal(requests.length, 9);
-  assert.equal(requests.filter((url) => url.includes('Midrath-Winter-')).length, 7);
+  assert.equal(requests.length, 11);
+  assert.equal(requests.filter((url) => url.includes('Midrath-Winter-')).length, 9);
   assert.equal(requests.filter((url) => url.includes('Midrath-Moon.webp')).length, 1);
   assert.equal(requests.filter((url) => url.includes('Midrath-Suns.webp')).length, 1);
-  assert.equal(requests.filter((url) => url.includes('Midrath-Winter-Clouds2.webp')).length, 1);
+  for (const phase of ['Clouds2', 'Clouds3', 'Clouds4'])
+    assert.equal(requests.filter((url) => url.includes('Midrath-Winter-' + phase + '.webp')).length, 1);
   const season = footer.children[0].child;
   assert.match(season.textContent, /跟随活动/);
   const checkDrops = (mode, wet = true) => {
@@ -651,6 +654,8 @@ test('Citizen view mounts once, pauses in the background, preserves the pause pr
   assert.equal(prefs.get('sf-season'), 'winter');
   checkDrops('winter');
   ctx.mw.midrathSky.weatherAt = () => 'clear.0';
+  // Force the three-body dusk overlap (both suns plus Iridis) into the test.
+  ctx.mw.midrathSky.clockAt = () => ({ hour: 21 });
   document.hidden = true;
   handlers.visibilitychange();
   document.hidden = false;
@@ -658,8 +663,9 @@ test('Citizen view mounts once, pauses in the background, preserves the pause pr
   checkDrops('winter', false);
   assert.equal(prefs.get('sf-season'), 'winter');
   await season.click();
-  assert.equal(requests.length, 14);
-  assert.equal(requests.filter((url) => url.includes('Midrath-Clouds2.webp')).length, 1);
+  assert.equal(requests.length, 18);
+  for (const phase of ['Clouds2', 'Clouds3', 'Clouds4'])
+    assert.equal(requests.filter((url) => url.includes('Midrath-' + phase + '.webp')).length, 1);
   assert.equal(prefs.get('sf-season'), 'site');
   assert.match(season.textContent, /跟随活动/);
   // Exercise the mounted gadget, including its cache, across a three-minute

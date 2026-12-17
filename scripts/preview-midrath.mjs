@@ -9,10 +9,10 @@ const files = new Set([
     'index.html',
     'preview.css',
     'preview.js',
-    ...['Rest', 'Grove', 'Thistles', 'Clouds', 'Clouds2', 'Reeds', 'Motion'].map(
+    ...['Rest', 'Grove', 'Thistles', 'Clouds', 'Clouds2', 'Clouds3', 'Clouds4', 'Reeds', 'Motion'].map(
       (n) => 'winter/Midrath-Winter-' + n + '.webp'
     ),
-    ...['Rest', 'Grove', 'Thistles', 'Clouds', 'Clouds2', 'Moon', 'Suns'].map((n) => 'Midrath-' + n + '.webp'),
+    ...['Rest', 'Grove', 'Thistles', 'Clouds', 'Clouds2', 'Clouds3', 'Clouds4', 'Moon', 'Suns'].map((n) => 'Midrath-' + n + '.webp'),
   ].map((f) => '/assets/midrath/' + f),
   ...['Scene.js', 'Scene.css', 'Sky.js'].map((f) => '/wiki/mediawiki/Gadget-Midrath' + f),
 ]);

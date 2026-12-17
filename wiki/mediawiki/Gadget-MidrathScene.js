@@ -18,6 +18,8 @@
   };
   // Site-wide event switch. Readers may opt out or return to this default.
   const SITE_WINTER = true;
+  // Seconds for one full A→B→C→D cloud-churn cycle at rate 1.
+  const CLOUD_CHURN_SECONDS = 72;
   const PI = Math.PI;
   const clamp = (x) => Math.max(0, Math.min(1, x));
   const mix = (a, b, u) => a + (b - a) * u;
@@ -482,7 +484,7 @@
       const reach = 620 * scale;
       rays.drawImage(beamSprite({ size, color, moon }).canvas, x - reach, y - reach, reach * 2, reach * 2);
       rays.globalCompositeOperation = 'lighter';
-      rays.globalAlpha = 0.2;
+      rays.globalAlpha = 0.32;
       rays.drawImage(haze.canvas, 0, 0);
       rays.globalAlpha = 1;
       rays.globalCompositeOperation = 'destination-in';
@@ -500,7 +502,7 @@
       edge.globalCompositeOperation = 'source-in';
       edge.drawImage(rim.canvas, 0, 0);
       c.globalCompositeOperation = 'screen';
-      c.globalAlpha = clamp(strength * cloudGate * (moon ? 0.45 : 0.95));
+      c.globalAlpha = clamp(strength * cloudGate * (moon ? 0.45 : 0.82));
       c.drawImage(rays.canvas, 0, 0, width / scale, height / scale);
       c.globalCompositeOperation = 'lighter';
       c.globalAlpha = clamp((moon ? 0.2 : 0.32) + strength * (moon ? 0.8 : 1.25));
@@ -855,8 +857,8 @@
     // core so it reads as plasma around the original limb.
     c.globalCompositeOperation = 'source-atop';
     const warm = c.createRadialGradient(96, 97.5, 0, 96, 97.5, 62);
-    warm.addColorStop(0, rgb(blend(body.color, [255, 255, 255], 0.2), 0.5));
-    warm.addColorStop(0.46, rgb(body.color, 0.45));
+    warm.addColorStop(0, rgb(blend(body.color, [255, 255, 255], 0.15), 0.68));
+    warm.addColorStop(0.46, rgb(body.color, 0.58));
     warm.addColorStop(1, rgb(body.color, 0));
     c.fillStyle = warm;
     c.fillRect(0, 0, 192, 192);
@@ -902,6 +904,15 @@
         c.globalCompositeOperation = 'screen';
         c.drawImage(aura.canvas, x - 96 * scale * k, y - 97.5 * scale * k, 192 * scale * k, 192 * scale * k);
         c.restore();
+        // The diffuse halo and horizontal flare live with the sun, under the
+        // cloud banks, so thin cloud tints and veils them together. Only the
+        // internal ghost chain remains in the lens plate above the clouds.
+        const glare = glareSprite(body);
+        const reach = size === 14 ? 213 : 256;
+        c.save();
+        c.globalCompositeOperation = 'screen';
+        c.drawImage(glare, x - reach, y - reach, reach * 2, reach * 2);
+        c.restore();
       } else {
         const bloom = sunBloom(body);
         c.drawImage(bloom.canvas, x - bloom.reach, y - bloom.reach, bloom.reach * 2, bloom.reach * 2);
@@ -921,7 +932,10 @@
 
   // Lens artifacts are driven by light entering the camera, independently
   // of the diffuse glow that can still be seen behind an opaque cloud.
+  const glareCache = new Map();
   function glareSprite(body) {
+    const key = body.size + ':' + body.color.join(',') + (body.moon ? ':moon' : '');
+    if (glareCache.has(key)) return glareCache.get(key);
     const c=buffer(512,512);
     const tint=body.color, pearl=blend(tint,body.moon?[230,255,240]:[255,253,241],body.moon?.26:.68);
     c.translate(256,256);
@@ -932,11 +946,12 @@
     }else{
       // For the sun pair the bloom is part of the anamorphic plate: a soft
       // horizontal ellipse that the streak grows out of, plus a compact core.
-      glow(c,0,0,92,tint,.24);
+      const warmPearl = blend(tint, [255, 235, 205], 0.48);
+      glow(c,0,0,92,tint,.3);
       c.save();
       c.scale(2.4,.8);
-      glow(c,0,0,100,tint,.5);
-      glow(c,0,0,54,pearl,.5);
+      glow(c,0,0,100,tint,.58);
+      glow(c,0,0,54,warmPearl,.44);
       c.restore();
     }
     function ray(angle,length,halfWidth,tone,power){
@@ -954,11 +969,14 @@
     }else{
       // The sun's flare is a wide soft band only. There is no hard white spine:
       // it grows out of the same anamorphic bloom and melts into the corona.
-      ray(-.037,251,21,tint,.42);
-      ray(-.037,251,46,tint,.17);
-      ray(-.037,246,10,pearl,.27);
+      const warmPearl = blend(tint, [255, 235, 205], 0.48);
+      ray(-.037,251,21,tint,.45);
+      ray(-.037,251,46,warmPearl,.19);
+      ray(-.037,246,10,warmPearl,.25);
     }
-    return c.canvas;
+    const result = c.canvas;
+    glareCache.set(key, result);
+    return result;
   }
   function makeLens(w,canvas) {
     const scale=Math.min(.78,1030/w,canvas.width/w);
@@ -969,7 +987,7 @@
       // Bilinear halving integrates transmission over the full disc, with
       // no CPU readback and no assumption about the texture host's origin.
       levels:[8,4,2,1].map(n=>buffer(n,n)),
-      apertures:[buffer(16,16),buffer(16,16)],
+      apertures:[0,1,2].map(()=>buffer(16,16)),
       sprites:new Map()
     };
   }
@@ -1010,7 +1028,7 @@
         target.drawImage(transmission,0,0,target.canvas.width,target.canvas.height);
         transmission=target.canvas;
       }
-      if(!lens.sprites.has(size))lens.sprites.set(size,glareSprite(body));
+      if(moon&&!lens.sprites.has(size))lens.sprites.set(size,glareSprite(body));
       plate.globalCompositeOperation='source-over';
       plate.clearRect(-1,-1,w+2,722);
       const dx=w/2-x,dy=360-y;
@@ -1030,11 +1048,14 @@
       // Ghosts disappear more rapidly than the soft veil in thin cloud.
       plate.globalCompositeOperation='destination-in';
       plate.drawImage(transmission,0,0,w,720);
+      if(moon){
+        plate.globalCompositeOperation='source-over';
+        const r=186;
+        plate.drawImage(lens.sprites.get(size),x-r,y-r,2*r,2*r);
+        plate.globalCompositeOperation='destination-in';
+        plate.drawImage(transmission,0,0,w,720);
+      }
       plate.globalCompositeOperation='source-over';
-      const r=moon?186:size===14?213:256;
-      plate.drawImage(lens.sprites.get(size),x-r,y-r,2*r,2*r);
-      plate.globalCompositeOperation='destination-in';
-      plate.drawImage(transmission,0,0,w,720);
       c.save();
       c.globalCompositeOperation='screen';
       c.globalAlpha=amount;
@@ -2061,7 +2082,7 @@
     const palettes = new Map();
     function seasonFiles(cold) {
       if (!palettes.has(cold)) {
-        const names = ['Rest', 'Grove', 'Thistles', 'Clouds', 'Clouds2'];
+        const names = ['Rest', 'Grove', 'Thistles', 'Clouds', 'Clouds2', 'Clouds3', 'Clouds4'];
         if (cold) names.push('Reeds', 'Motion');
         const prefix = cold ? 'Midrath-Winter-' : 'Midrath-';
         const group = Promise.all(names.map((part) => load(url(prefix + part + '.webp'))));
@@ -2071,7 +2092,7 @@
       return palettes.get(cold);
     }
     let winter = initialWinter;
-    let [subject, tree, flowers, clouds, clouds2, ice, action] = await seasonFiles(winter);
+    let [subject, tree, flowers, clouds, clouds2, clouds3, clouds4, ice, action] = await seasonFiles(winter);
     const moonTexture = await load(url('Midrath-Moon.webp'));
     const sunsTexture = await load(url('Midrath-Suns.webp'));
     let seasonRevision = 0;
@@ -2092,6 +2113,8 @@
     let time = 2,
       angle = 0.24,
       travel = 0,
+      cloudPhase = 0,
+      cloudTempo = 1,
       prev = 0,
       handle,
       override = initial,
@@ -2131,15 +2154,14 @@
       );
       const lights = sourceLights(w, hour, L.clouds);
       const grassTile = (img) => (winter ? illuminate(lightTile(frosted(img, L)), lights) : lightTile(img));
-      const cloudA = winter
-        ? cloudAtlas(clouds, L, lights)
-        : colorize(clouds, blend(L.white, L.mid, L.clouds * 0.42), L.mid, 0.14);
-      const cloudB = winter
-        ? cloudAtlas(clouds2, L, lights)
-        : colorize(clouds2, blend(L.white, L.mid, L.clouds * 0.42), L.mid, 0.14);
-      // The two baked time slices are cross-faded at render time. The mixed
+      const cloudFrames = [clouds, clouds2, clouds3, clouds4].map((img) =>
+        winter
+          ? cloudAtlas(img, L, lights)
+          : colorize(img, blend(L.white, L.mid, L.clouds * 0.42), L.mid, 0.14)
+      );
+      // The four baked time slices are cross-faded at render time. The mixed
       // canvas supplies the cloud imagery and the scattering masks.
-      const cloudMix = buffer(cloudA.width, cloudA.height);
+      const cloudMix = buffer(cloudFrames[0].width, cloudFrames[0].height);
       const cloud = cloudMix.canvas;
       const backdrop = buffer(canvas.width, canvas.height);
       backdrop.scale(canvas.width / w, canvas.height / 720);
@@ -2195,7 +2217,7 @@
         backdrop: backdrop.canvas,
         forest: land.canvas,
         cloud,
-        cloudFrames: [cloudA, cloudB],
+        cloudFrames,
         cloudMix,
         scatter,
         landSurface,
@@ -2240,16 +2262,20 @@
         lastBake = now;
       }
       if (cache.cloudFrames) {
+        const frames = cache.cloudFrames;
+        cloudPhase = (cloudPhase + (dt * cloudTempo * frames.length) / CLOUD_CHURN_SECONDS) % frames.length;
+        const first = Math.floor(cloudPhase) % frames.length;
+        const weight = cloudPhase - Math.floor(cloudPhase);
+        const second = (first + 1) % frames.length;
         const mix = cache.cloudMix;
-        const weight = 0.5 - 0.5 * Math.cos(time * ((2 * PI) / 96));
         mix.globalCompositeOperation = 'source-over';
         mix.globalAlpha = 1;
         mix.clearRect(0, 0, mix.canvas.width, mix.canvas.height);
         mix.globalCompositeOperation = 'lighter';
         mix.globalAlpha = 1 - weight;
-        mix.drawImage(cache.cloudFrames[0], 0, 0);
+        mix.drawImage(frames[first], 0, 0);
         mix.globalAlpha = weight;
-        mix.drawImage(cache.cloudFrames[1], 0, 0);
+        mix.drawImage(frames[second], 0, 0);
         mix.globalAlpha = 1;
         mix.globalCompositeOperation = 'source-over';
       }
@@ -2426,13 +2452,19 @@
         if (winter === value) return;
         const layers = await seasonFiles(value);
         if (stopped || revision !== seasonRevision) return;
-        [subject, tree, flowers, clouds, clouds2, ice, action] = layers;
+        [subject, tree, flowers, clouds, clouds2, clouds3, clouds4, ice, action] = layers;
         winter = value;
         cache = null;
         schedule();
       },
       pause(value) {
         paused = value;
+        schedule();
+      },
+      cloudRate(value) {
+        const rate = Number(value);
+        if (!Number.isFinite(rate)) return;
+        cloudTempo = Math.max(0, Math.min(4, rate));
         schedule();
       },
       destroy() {
