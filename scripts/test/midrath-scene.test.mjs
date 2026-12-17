@@ -704,3 +704,187 @@ test('Citizen view mounts once, pauses in the background, preserves the pause pr
   runInNewContext(source, ctx);
   assert.equal(log.length, 1);
 });
+
+function textureLoader(extra = {}) {
+  const ctx = {
+    performance,
+    document: { documentElement: { hasAttribute: () => true } },
+    mw: { hook: () => ({ add: noop }) },
+    ...extra,
+  };
+  ctx.window = ctx;
+  runInNewContext(sky, ctx);
+  const scene = source.replace('window.MidrathPreview = {', 'window.MidrathPreview = {load,');
+  runInNewContext(scene, ctx);
+  return ctx.MidrathPreview;
+}
+
+test('textures persist in Cache Storage across page views and stale caches are dropped', async () => {
+  const blobs = new Map();
+  const fetched = [];
+  const put = [];
+  const images = [];
+  const revoked = [];
+  const opened = [];
+  const deletedCaches = [];
+  const cache = {
+    async match(key) {
+      return blobs.has(key) ? { blob: async () => blobs.get(key) } : undefined;
+    },
+    async put(key, response) {
+      put.push(key);
+      blobs.set(key, await response.blob());
+    },
+    async delete(key) {
+      return blobs.delete(key);
+    },
+  };
+  const api = textureLoader({
+    caches: {
+      async open(name) {
+        opened.push(name);
+        return cache;
+      },
+      async keys() {
+        return ['sf-midrath-textures-v0', 'other-cache', 'sf-midrath-textures-v1'];
+      },
+      async delete(name) {
+        deletedCaches.push(name);
+        return true;
+      },
+    },
+    URL: {
+      createObjectURL: (blob) => 'blob:test/' + blob.name,
+      revokeObjectURL: (url) => revoked.push(url),
+    },
+    fetch: async (url, options) => {
+      fetched.push({ url, options });
+      const blob = { name: url.split('/').pop() };
+      return {
+        ok: true,
+        status: 200,
+        clone() {
+          return { blob: async () => blob };
+        },
+        blob: async () => blob,
+      };
+    },
+    Image: class {
+      set src(url) {
+        this.url = url;
+        images.push(url);
+        this.onload();
+      }
+    },
+  });
+
+  const first = await api.load('Special:Redirect/file/Midrath-Rest.webp');
+  assert.equal(fetched.length, 1);
+  assert.equal(fetched[0].url, 'Special:Redirect/file/Midrath-Rest.webp');
+  assert.equal(fetched[0].options.credentials, 'same-origin');
+  assert.equal(put.length, 1);
+  assert.deepEqual(opened, ['sf-midrath-textures-v1']);
+  assert.deepEqual(deletedCaches, ['sf-midrath-textures-v0']);
+  assert.equal(first.url, 'blob:test/Midrath-Rest.webp');
+  assert.deepEqual(images, ['blob:test/Midrath-Rest.webp']);
+  assert.deepEqual(revoked, ['blob:test/Midrath-Rest.webp']);
+
+  const second = await api.load('Special:Redirect/file/Midrath-Rest.webp');
+  assert.equal(fetched.length, 1);
+  assert.equal(put.length, 1);
+  assert.equal(second.url, first.url);
+  assert.equal(images.length, 2);
+  assert.equal(revoked.length, 2);
+});
+
+test('texture cache misses that fail to fetch still load the direct image', async () => {
+  const images = [];
+  const put = [];
+  const api = textureLoader({
+    caches: {
+      async open() {
+        return {
+          async match() {
+            return undefined;
+          },
+          async put(key) {
+            put.push(key);
+          },
+          async delete() {
+            return true;
+          },
+        };
+      },
+      async keys() {
+        return [];
+      },
+      async delete() {
+        return true;
+      },
+    },
+    URL: { createObjectURL: () => 'blob:unused', revokeObjectURL: noop },
+    fetch: async () => {
+      throw new Error('offline');
+    },
+    Image: class {
+      set src(url) {
+        this.url = url;
+        images.push(url);
+        this.onload();
+      }
+    },
+  });
+  const img = await api.load('Special:Redirect/file/Midrath-Moon.webp');
+  assert.equal(img.url, 'Special:Redirect/file/Midrath-Moon.webp');
+  assert.deepEqual(images, ['Special:Redirect/file/Midrath-Moon.webp']);
+  assert.deepEqual(put, []);
+});
+
+test('corrupted cached textures are evicted and fall back to the network image', async () => {
+  const images = [];
+  const deleted = [];
+  const api = textureLoader({
+    caches: {
+      async open() {
+        return {
+          async match() {
+            return {
+              async blob() {
+                throw new Error('corrupt entry');
+              },
+            };
+          },
+          async put() {},
+          async delete(key) {
+            deleted.push(key);
+            return true;
+          },
+        };
+      },
+      async keys() {
+        return [];
+      },
+      async delete() {
+        return true;
+      },
+    },
+    URL: {
+      createObjectURL: () => 'blob:broken',
+      revokeObjectURL: noop,
+    },
+    fetch: async () => {
+      throw new Error('must not refetch a cached entry');
+    },
+    Image: class {
+      set src(url) {
+        this.url = url;
+        images.push(url);
+        this.onload();
+      }
+    },
+  });
+  const img = await api.load('Special:Redirect/file/Midrath-Grove.webp');
+  assert.equal(img.url, 'Special:Redirect/file/Midrath-Grove.webp');
+  assert.deepEqual(deleted, ['Special:Redirect/file/Midrath-Grove.webp']);
+  assert.deepEqual(images, ['Special:Redirect/file/Midrath-Grove.webp']);
+});

@@ -20,6 +20,13 @@
   const SITE_WINTER = true;
   // Base seconds for one full A→B→C→D cloud-churn cycle; wind speeds it up.
   const CLOUD_CHURN_SECONDS = 40;
+  // The image host sends no long-lived Cache-Control for these textures, so
+  // keep the downloaded blobs in Cache Storage across page views. Bump the
+  // version whenever the WebP files are replaced; older caches are dropped.
+  const TEXTURE_CACHE_PREFIX = 'sf-midrath-textures-v';
+  const TEXTURE_CACHE_VERSION = 1;
+  const TEXTURE_CACHE_NAME = TEXTURE_CACHE_PREFIX + TEXTURE_CACHE_VERSION;
+  let textureCachePromise = null;
   // Reading mode: pull the near subject toward the lower-left and the far grove
   // toward the lower-right, away from the 1080px article column.
   const READ_SUBJECT_SCALE = 0.86;
@@ -2087,13 +2094,91 @@
     c.restore();
     return { start, strength };
   }
-  function load(url) {
+  function textureCache() {
+    if (!window.caches || !window.URL || typeof window.URL.createObjectURL !== 'function') return null;
+    if (!textureCachePromise) {
+      textureCachePromise = Promise.resolve()
+        .then(() => window.caches.open(TEXTURE_CACHE_NAME))
+        .then((cache) => {
+          if (typeof window.caches.keys !== 'function') return cache;
+          return window.caches
+            .keys()
+            .then((names) =>
+              Promise.all(
+                names
+                  .filter(
+                    (name) => name !== TEXTURE_CACHE_NAME && name.indexOf(TEXTURE_CACHE_PREFIX) === 0
+                  )
+                  .map((name) => window.caches.delete(name))
+              )
+            )
+            .then(
+              () => cache,
+              () => cache
+            );
+        })
+        .catch(() => null);
+    }
+    return textureCachePromise;
+  }
+  function loadDirect(url) {
     const img = new Image();
     return new Promise((resolve, reject) => {
       img.onload = () => resolve(img);
       img.onerror = () => reject(new Error('Missing Midrath texture'));
       img.src = url;
     });
+  }
+  function loadBlob(blob) {
+    const objectUrl = window.URL.createObjectURL(blob);
+    return loadDirect(objectUrl).then(
+      (img) => {
+        try {
+          window.URL.revokeObjectURL(objectUrl);
+        } catch (e) {}
+        return img;
+      },
+      (err) => {
+        try {
+          window.URL.revokeObjectURL(objectUrl);
+        } catch (e) {}
+        throw err;
+      }
+    );
+  }
+  async function load(url) {
+    const pending = textureCache();
+    if (!pending) return loadDirect(url);
+    const cache = await pending;
+    if (!cache) return loadDirect(url);
+    let response = null;
+    let cached = false;
+    try {
+      response = await cache.match(url);
+      cached = !!response;
+    } catch (e) {}
+    if (!response) {
+      try {
+        const fetched = await fetch(url, { credentials: 'same-origin' });
+        if (!fetched || !fetched.ok) throw new Error('HTTP ' + (fetched ? fetched.status : 0));
+        try {
+          await cache.put(url, fetched.clone());
+        } catch (e) {}
+        response = fetched;
+      } catch (e) {
+        return loadDirect(url);
+      }
+    }
+    try {
+      return await loadBlob(await response.blob());
+    } catch (e) {
+      if (cached && typeof cache.delete === 'function') {
+        try {
+          await cache.delete(url);
+        } catch (e2) {}
+      }
+      return loadDirect(url);
+    }
   }
   function current() {
     const sky = window.mw && mw.midrathSky;
