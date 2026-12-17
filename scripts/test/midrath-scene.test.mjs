@@ -243,14 +243,16 @@ test('twin suns and cloud sampling advance through the old six-second cache boun
     ctx.MidrathPreview;
   const pairDraws = [];
   const sunsTexture = {};
+  let trackedCanvas;
   const layer = () => ({
     getContext() {
+      const owner = this;
       return new Proxy(
         {
           canvas: this,
           createRadialGradient: () => ({ addColorStop: noop }),
           drawImage: (img, ...args) => {
-            if (img === sunsTexture) pairDraws.push(args);
+            if (owner === trackedCanvas && img === sunsTexture) pairDraws.push(args);
           },
         },
         { get: (obj, key) => obj[key] || noop }
@@ -261,6 +263,7 @@ test('twin suns and cloud sampling advance through the old six-second cache boun
   const w = 1280,
     canvas = { width: w, height: 720 },
     view = layer().getContext();
+  trackedCanvas = view.canvas;
   const start = 14.665,
     fx = scattering(w, sourceLights(w, start, 0.1), { clouds: 0.1 }, canvas, {});
   let hour = start,

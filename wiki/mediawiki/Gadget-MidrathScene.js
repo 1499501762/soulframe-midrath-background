@@ -836,6 +836,35 @@
     bloomCache.set(key, result);
     return result;
   }
+  const sunAuraCache = new Map();
+  function sunAura(texture, body) {
+    const key = body.size + ':' + body.color.join(',');
+    if (sunAuraCache.has(key)) return sunAuraCache.get(key);
+    // Lift the hot primary and its filigree out of the game sprite, mask away
+    // the companion, and reuse it enlarged as the extra corona layer.
+    const c = buffer(192, 192);
+    c.drawImage(texture, 0, 0, 192, 192);
+    c.globalCompositeOperation = 'destination-in';
+    const mask = c.createRadialGradient(96, 97.5, 0, 96, 97.5, 52);
+    mask.addColorStop(0, 'rgba(255,255,255,1)');
+    mask.addColorStop(0.72, 'rgba(255,255,255,1)');
+    mask.addColorStop(1, 'rgba(255,255,255,0)');
+    c.fillStyle = mask;
+    c.fillRect(0, 0, 192, 192);
+    // The extra layer is a corona, not a bigger white disc: warm the extracted
+    // core so it reads as plasma around the original limb.
+    c.globalCompositeOperation = 'source-atop';
+    const warm = c.createRadialGradient(96, 97.5, 0, 96, 97.5, 62);
+    warm.addColorStop(0, rgb(blend(body.color, [255, 255, 255], 0.2), 0.5));
+    warm.addColorStop(0.46, rgb(body.color, 0.45));
+    warm.addColorStop(1, rgb(body.color, 0));
+    c.fillStyle = warm;
+    c.fillRect(0, 0, 192, 192);
+    c.globalCompositeOperation = 'source-over';
+    const result = { canvas: c.canvas, k: 1.55 };
+    sunAuraCache.set(key, result);
+    return result;
+  }
   function drawBodies(c, bodies, cover, moonTexture, sunsTexture) {
     for (const body of bodies) {
       const { x, y, power, color, size, moon, lead } = body;
@@ -864,6 +893,12 @@
         // Mora's white core is centred at (96, 97.5) with radius 27.
         const scale = size / 27;
         const art = 192 * scale;
+        const aura = sunAura(sunsTexture, body);
+        const k = aura.k;
+        c.save();
+        c.globalCompositeOperation = 'screen';
+        c.drawImage(aura.canvas, x - 96 * scale * k, y - 97.5 * scale * k, 192 * scale * k, 192 * scale * k);
+        c.restore();
         c.drawImage(sunsTexture, x - 96 * scale, y - 97.5 * scale, art, art);
       } else {
         const bloom = sunBloom(body);
