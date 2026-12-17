@@ -1,0 +1,63 @@
+/* Keep the scene outside the Citizen layout and out of the accessibility tree. */
+.sf-landscape {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: -2;
+}
+html.sf-has-landscape:not(.citizen-feature-pure-black-clientpref-1) body {
+  background: transparent;
+  isolation: isolate;
+}
+html.sf-has-landscape:not(.citizen-feature-pure-black-clientpref-1) body::before {
+  display: none;
+}
+html.sf-has-landscape:not(.citizen-feature-pure-black-clientpref-1) body::after {
+  display: block;
+  position: fixed;
+  content: '';
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+  background: var(--sf-bg-page);
+  background:
+    linear-gradient(to bottom, var(--sf-bg-page) 0%, transparent 38%, transparent 80%, var(--sf-bg-page)),
+    color-mix(in srgb, var(--sf-bg-page) 35%, transparent);
+}
+/* .mw-body spans the whole viewport in Citizen. Only shade the reading columns. */
+html.sf-has-landscape:not(.citizen-feature-pure-black-clientpref-1)
+  :is(.citizen-body, .citizen-page-footer, .citizen-page-aside__panel--lastmod, .citizen-page-header-inner) {
+  background-color: var(--sf-bg-page);
+  background-color: color-mix(in srgb, var(--sf-bg-page) 84%, transparent);
+  box-shadow: 0 0 64px 18px color-mix(in srgb, var(--sf-bg-page) 84%, transparent);
+}
+.sf-landscape-toggle {
+  border: 0;
+  background: transparent;
+  color: var(--sf-link);
+  font: inherit;
+  cursor: pointer;
+}
+.citizen-feature-pure-black-clientpref-1 .sf-landscape,
+.citizen-feature-pure-black-clientpref-1 .sf-landscape-toggle {
+  display: none;
+}
+@media (forced-colors: active), print {
+  .sf-landscape,
+  .sf-landscape-toggle,
+  html.sf-has-landscape body::after {
+    display: none !important;
+  }
+  html.sf-has-landscape
+    :is(
+      .citizen-body,
+      .citizen-page-footer,
+      .citizen-page-aside__panel--lastmod,
+      .citizen-page-header-inner
+    ) {
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+}

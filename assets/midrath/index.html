@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN" data-midrath-preview>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>密德拉 · 祖灵战甲中文维基 | 动态背景预览</title>
+<link rel="stylesheet" href="../../wiki/mediawiki/Gadget-MidrathScene.css">
+<link rel="stylesheet" href="preview.css">
+<body>
+<header>
+  <div class="brand">
+    <svg width="46" height="46" viewBox="0 0 48 48" aria-hidden="true" fill="none" stroke="currentColor">
+      <circle cx="24" cy="24" r="18"/><path d="M24 0V11M24 37V48M1 24H9M39 24H47M24 6L41 34H7ZM24 42L7 14H41Z"/>
+      <circle cx="24" cy="24" r="5" fill="currentColor"/><circle cx="24" cy="6" r="2" fill="currentColor"/>
+    </svg>
+    <div>密德拉<small>MIDRATH</small></div>
+  </div>
+  <nav>
+    <button id="season" aria-pressed="true" title="切换常态与冬季"><svg viewBox="0 0 24 24"><path d="M12 2v20M3.3 7l17.4 10M3.3 17l17.4-10M9 4l3 3 3-3M9 20l3-3 3 3M4 10l4-1-1-4M20 14l-4 1 1 4M4 14l4 1-1 4M20 10l-4-1 1-4"/></svg><span>冬季</span></button>
+    <button id="read" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M12 6Q9 3 2 5V19Q9 17 12 20Q15 17 22 19V5Q15 3 12 6V20"/></svg><span>阅读预览</span></button>
+    <button id="pause" aria-label="暂停动画" title="暂停动画"><svg viewBox="0 0 24 24"><path d="M8 5V19M16 5V19" stroke-width="3"/></svg></button>
+    <button id="clean" aria-label="隐藏界面" aria-keyshortcuts="H" title="隐藏界面 (H)，点击画面恢复"><svg viewBox="0 0 24 24"><path d="M3 9V4H8M16 4H21V9M21 15V20H16M8 20H3V15"/></svg></button>
+  </nav>
+</header>
+<main class="mw-body citizen-body" hidden>
+  <small>SOULFRAME　 /　 世界与玩法</small>
+  <h1>密德拉的天空</h1>
+  <p>在<a>密德拉</a>，人们用三位天体神明为一天划分时段。萨菲茵放光，莫拉升起，随后伊瑞迪斯苏醒。每一段都持续八个游戏小时。</p>
+  <h2>昼夜循环</h2>
+  <table>
+    <thead><tr><th>时段</th><th>游戏时间</th><th>天体</th></tr></thead>
+    <tbody>
+      <tr><td>黎明</td><td>06:00 – 14:00</td><td><a>萨菲茵</a></td></tr>
+      <tr><td>正午</td><td>14:00 – 22:00</td><td><a>莫拉</a></td></tr>
+      <tr><td>夜幕</td><td>22:00 – 06:00</td><td><a>伊瑞迪斯</a></td></tr>
+    </tbody>
+  </table>
+  <h2>天气变化</h2>
+  <p>即使在同一时段，风也会改变云量和光照。阵雨从林梢掠过时，天边仍能看见日光。等到雷暴来临，风车的叶片会转得更快。</p>
+  <h2>冬季</h2>
+  <p>冬季活动开启后，草尖和岩面会覆上霜雪。切回常态可以对比同一时段的草地、风向和降雨。</p>
+  <small>祖灵战甲中文维基　·　排版示例</small>
+</main>
+<div id="status" role="status">正在载入密德拉…</div>
+<section aria-label="天空预览控制">
+  <div class="time">
+    <div><strong id="phase"></strong><output for="hour" id="clock"></output></div>
+    <small id="light"></small>
+  </div>
+  <label class="slider"><input id="hour" type="range" min="0" max="1439" step="1" value="881" aria-label="游戏时间">
+    <span aria-hidden="true"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></span>
+  </label>
+  <label class="weather">
+    <svg viewBox="0 0 24 24"><path d="M6 19A5 5 0 0 1 5 9A7 7 0 0 1 18.5 10A4.5 4.5 0 0 1 18 19Z"/></svg>
+    <select id="preset" aria-label="天气">
+      <option value="clear.0">晴空</option><option value="light.0">微风</option>
+      <option value="light.1" selected>薄云</option><option value="moderate.0">烈风</option>
+      <option value="moderate.1">阴天</option><option value="moderate.2">阵雨</option>
+      <option value="heavy.0">暴雨</option><option value="heavy.1">雷暴</option>
+    </select>
+  </label>
+  <button id="live" aria-pressed="false">跟随游戏</button>
+</section>
+<script>
+  // Run the wiki's real predictor offline. No API requests or simulated weather feed.
+  window.mw={hook:()=>({add:()=>{}})};
+</script>
+<script src="../../wiki/mediawiki/Gadget-MidrathSky.js"></script>
+<script src="../../wiki/mediawiki/Gadget-MidrathScene.js"></script>
+<script src="preview.js"></script>
+</body>
+</html>

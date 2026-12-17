@@ -1,0 +1,7 @@
+{
+  "name": "midrath-cloud-baker",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "node bake.mjs" },
+  "dependencies": { "simplex-noise": "4.0.3" }
+}

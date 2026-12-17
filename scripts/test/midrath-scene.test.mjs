@@ -1,0 +1,658 @@
+// Offline contract test for the existing sky gadget, Lua definitions and visual layer.
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+import { resolve } from 'node:path';
+import { test } from 'node:test';
+
+const read = (path) => readFileSync(resolve(import.meta.dirname, '../..', path), 'utf8');
+const source = read('wiki/mediawiki/Gadget-MidrathScene.js');
+const sky = read('wiki/mediawiki/Gadget-MidrathSky.js');
+const noop = () => {};
+function preview(scene = source) {
+  const ctx = {
+    performance,
+    document: { documentElement: { hasAttribute: () => true } },
+    mw: { hook: () => ({ add: noop }) },
+  };
+  ctx.window = ctx;
+  runInNewContext(sky, ctx);
+  runInNewContext(scene, ctx);
+  return ctx;
+}
+test('preset coefficients match the native weather data', () => {
+  const presets = preview().MidrathPreview.weather;
+  const lua = read('wiki/modules/Data_Weather.lua');
+  const matches = [...lua.matchAll(/\["([\w.]+)"\] = \{[^]*?preset = \{([^}]+)\}/g)];
+  assert.equal(matches.length, 8);
+  assert.deepEqual(Object.keys(presets).sort(), matches.map((m) => m[1]).sort());
+  for (const [, id, fields] of matches) {
+    for (const [i, k] of ['overcast', 'wind', 'rain', 'lightning'].entries()) {
+      const value = Number(fields.match(new RegExp(k + ' = ([0-9.]+)'))[1]);
+      assert.ok(Math.abs(presets[id][i] - value) < 1e-6, id + ' ' + k);
+    }
+  }
+});
+test('scene follows the wiki clock and all 8 presets over one month', () => {
+  const { MidrathPreview: api, mw } = preview();
+  const ids = new Set();
+  for (let s = 1796083200; s < 1798761600; s += 300) {
+    mw.midrathSky.serverNowMs = () => s * 1000 + 507;
+    const { hour, preset } = api.current();
+    assert.equal(hour, mw.midrathSky.clockAt(s + 0.507).hour);
+    assert.equal(preset, mw.midrathSky.weatherAt(s));
+    ids.add(preset);
+  }
+  assert.deepEqual([...ids].sort(), Object.keys(api.weather).sort());
+});
+test('each season separately fits 400 KiB and the gadget files are present', () => {
+  for (const suffix of ['css', 'js']) {
+    assert.ok(existsSync(resolve(import.meta.dirname, '../../wiki/mediawiki/Gadget-MidrathScene.' + suffix)));
+  }
+  const bytes = ['Rest', 'Grove', 'Thistles', 'Clouds'].map((part) => {
+    const file = readFileSync(resolve(import.meta.dirname, '../../assets/midrath/Midrath-' + part + '.webp'));
+    assert.equal(file.toString('ascii', 8, 12), 'WEBP');
+    return file.length;
+  });
+  assert.ok(bytes.reduce((a, b) => a + b) < 400 * 1024);
+  const cold = ['Rest', 'Grove', 'Clouds', 'Reeds', 'Thistles', 'Motion'].map((part) => {
+    const file = readFileSync(
+      resolve(import.meta.dirname, '../../assets/midrath/winter/Midrath-Winter-' + part + '.webp')
+    );
+    assert.equal(file.toString('ascii', 8, 12), 'WEBP');
+    const shapes = {
+      Clouds: [1088, 1044],
+      Reeds: [590, 642],
+      Motion: [640, 672],
+      Grove: [1232, 480],
+      Rest: [1854, 1020],
+    };
+    if (shapes[part]) {
+      assert.equal(file.toString('ascii', 12, 16), 'VP8X');
+      const size = [file.readUIntLE(24, 3) + 1, file.readUIntLE(27, 3) + 1];
+      assert.deepEqual(size, shapes[part]);
+    }
+    return file.length;
+  });
+  assert.ok(cold.reduce((a, b) => a + b) < 400 * 1024);
+});
+// Exercise internal geometry without exposing a testing API in the gadget.
+function optics() {
+  return preview(
+    source.replace(
+      'window.MidrathPreview = {',
+      'window.MidrathPreview = {sourceLights,iceGrass,scattering,winterClouds,winterShelf,breathing,winterMill,exhale,groveLight,winterLandscape,lightsAt,advanceHour,drawBodies,positionScattering,canopy,crownBend,airAt,restPeriod,restBreath,winterFrame,shelfLip,'
+    )
+  );
+}
+test('sun direction changes, dual suns overlap, moon and snow soften direct light', () => {
+  const { sourceLights } = optics().MidrathPreview;
+  for (const width of [332, 1280, 1880]) {
+    const [early] = sourceLights(width, 7.33, 0);
+    const [late] = sourceLights(width, 20, 0);
+    const [night] = sourceLights(width, 0, 0);
+    const pair = sourceLights(width, 14.68, 0);
+    assert.ok(early.dx < 0 && late.dx > 0 && early.dy < 0 && late.dy < 0);
+    assert.equal(pair.length, 2);
+    assert.ok(pair[0].dx > 0 && pair[1].dx < 0);
+    assert.ok(night.moon && night.strength < early.strength);
+    assert.ok(sourceLights(width, 20, 1)[0].strength < late.strength * 0.04);
+    for (const body of [...pair, early, late, night])
+      assert.ok(Math.abs(Math.hypot(body.dx, body.dy) - 1) < 1e-6);
+  }
+});
+test('each disc samples its own moving cloud mask, with no readback or clear-sky shadow', () => {
+  const ctx = optics();
+  const { sourceLights, scattering, winterClouds } = ctx.MidrathPreview;
+  const canvas = () => ({
+    width: 1280,
+    height: 720,
+    getContext() {
+      const calls = [];
+      return {
+        canvas: this,
+        calls,
+        save: noop,
+        restore: noop,
+        scale: noop,
+        translate: noop,
+        clearRect: noop,
+        fillRect: noop,
+        createRadialGradient: () => ({ addColorStop: noop }),
+        drawImage: (...args) => calls.push(args),
+      };
+    },
+  });
+  ctx.document.createElement = canvas;
+  for (const hour of [0, 14.68]) {
+    const view = canvas().getContext();
+    const lights = sourceLights(1280, hour, 0.1);
+    const raw = { width: 1088, height: 1044 };
+    const build = (clouds) => scattering(1280, lights, { clouds }, view.canvas, raw);
+    assert.equal(build(0), null);
+    assert.equal(build(1), null);
+    const fx = build(0.1);
+    assert.equal(fx.sources.length, hour ? 2 : 1);
+    const atlas = { width: 1088, height: 464 };
+    winterClouds(view, atlas, 1280, 0, 0.1, fx);
+    const calls = fx.mask.calls;
+    assert.ok(calls.length > 2);
+    for (const [i, call] of calls.entries()) {
+      assert.equal(call[0], atlas);
+      const depth = fx.depth.calls[i];
+      assert.equal(depth[0], raw);
+      assert.equal(depth[2], 928 + call[2] / 4);
+      assert.deepEqual(depth.slice(5), call.slice(5));
+      for (const k of [5, 6, 7, 8]) assert.ok(Math.abs(call[k] - view.calls[i][k] * fx.scale) < 1e-6);
+    }
+    for (const body of fx.sources) {
+      assert.equal(body.disk.calls.length, 9);
+      const [img, x, y] = body.disk.calls[4];
+      assert.equal(img, fx.mask.canvas);
+      assert.ok(Math.abs(x + 0.5 - body.x) < 0.001 && Math.abs(y + 0.5 - body.y) < 0.001);
+      assert.ok(fx.shade.calls.some(([img]) => img === body.disk.canvas));
+    }
+    const firstX = calls[0][5];
+    calls.length = 0;
+    winterClouds(view, atlas, 1280, 58, 0.1, fx);
+    assert.notEqual(calls[0][5], firstX);
+  }
+});
+test('both suns illuminate the winter mill and canopy through independent gaps', () => {
+  const ctx = optics();
+  const { winterLandscape, groveLight, sourceLights } = ctx.MidrathPreview;
+  const calls = [],
+    walls = [];
+  const surface = () => ({
+    width: 576,
+    height: 243,
+    getContext() {
+      return new Proxy(
+        {
+          canvas: this,
+          createRadialGradient: () => ({ addColorStop: noop }),
+          createLinearGradient(x, y, u, v) {
+            const colors = [];
+            if (x === 1009 && u === 1069) walls.push(colors);
+            return { addColorStop: (_, color) => colors.push(color) };
+          },
+          drawImage(img) {
+            calls.push([this.canvas, this.globalCompositeOperation, img]);
+          },
+        },
+        { get: (obj, key) => obj[key] || noop }
+      );
+    },
+  });
+  ctx.document.createElement = surface;
+  ctx.Path2D = class {};
+  const hub = { cx: 1024, cy: 247, scale: 1.3, sail: {}, haze: [160, 176, 191], air: 0.21 };
+  const lights = sourceLights(1280, 14.68, 0.1);
+  const landLights = lights.map((body) => groveLight(1280, hub, body, 576, 243));
+  // Each source lights the opposite side of the cylindrical wall.
+  assert.equal(walls.length, 2);
+  assert.match(walls[0][0], /^rgba\(9,21,38,/);
+  assert.match(walls[1][2], /^rgba\(9,21,38,/);
+  assert.notEqual(walls[0][2], walls[1][0]);
+  const ground = surface().getContext(),
+    rays = surface().getContext();
+  const sources = lights.map(() => ({ disk: { canvas: {} } }));
+  const scatter = { ground, rays, sources, width: 576, height: 243 };
+  const cache = { scatter, forest: {}, hub, landLights, landSurface: ground };
+  winterLandscape(surface().getContext(), cache, 1280, 0.5);
+  const dim = calls.filter(([target]) => target === rays.canvas);
+  assert.equal(dim.length, 4);
+  for (const [i, body] of sources.entries()) {
+    assert.equal(dim[i * 2][1], 'copy');
+    assert.equal(dim[i * 2][2], landLights[i]);
+    assert.equal(dim[i * 2 + 1][1], 'destination-out');
+    assert.equal(dim[i * 2 + 1][2], body.disk.canvas);
+  }
+  const landscape = calls.filter(([target]) => target === ground.canvas);
+  assert.equal(landscape[0][2], cache.forest);
+  assert.equal(landscape.filter(([, , img]) => img === hub.sail).length, 4);
+  assert.equal(landscape.filter(([, op, img]) => op === 'source-atop' && img === rays.canvas).length, 2);
+});
+test('solar discs and cloud sampling advance through the old six-second cache boundary', () => {
+  const ctx = optics();
+  const { lightsAt, sourceLights, advanceHour, drawBodies, scattering, positionScattering } =
+    ctx.MidrathPreview;
+  const centers = [];
+  const layer = () => ({
+    getContext() {
+      return new Proxy(
+        {
+          canvas: this,
+          createRadialGradient: () => ({ addColorStop: noop }),
+          arc: (x, y, r) => centers.push([x, y, r]),
+        },
+        { get: (obj, key) => obj[key] || noop }
+      );
+    },
+  });
+  ctx.document.createElement = layer;
+  const w = 1280,
+    canvas = { width: w, height: 720 },
+    view = layer().getContext();
+  const start = 14.665,
+    fx = scattering(w, sourceLights(w, start, 0.1), { clouds: 0.1 }, canvas, {});
+  let hour = start,
+    prev;
+  for (let i = 1; i <= 240; i++) {
+    const target = start + (0.00833 * i) / 20;
+    hour = advanceHour(hour, target, 0.05);
+    assert.equal(hour, target);
+    centers.length = 0;
+    drawBodies(view, lightsAt(w, hour), 0.1, {});
+    positionScattering(fx, w, sourceLights(w, hour, 0.1));
+    assert.equal(centers.length, 2);
+    for (const [k, [x, y]] of centers.entries()) {
+      assert.ok(Math.abs(fx.sources[k].x - x * fx.scale) < 1e-6);
+      assert.ok(Math.abs(fx.sources[k].y - y * fx.scale) < 1e-6);
+      if (prev) assert.ok(x > prev[k] && x - prev[k] < 0.04);
+    }
+    prev = centers.map((c) => c[0]);
+  }
+  assert.ok(advanceHour(23.9, 0.1, 0.025) > 23.9);
+  let now = 7,
+    frames = 0;
+  while (now < 14 && frames < 100) {
+    const next = advanceHour(now, 14, 0.033);
+    assert.ok(next > now && next - now < 0.74);
+    now = next;
+    frames++;
+  }
+  assert.ok(frames > 10 && frames < 60);
+  assert.equal(now, 14);
+});
+test('winter idle has a longer exhale and exactly one vapor plume per resting breath', () => {
+  const { breathing, restBreath, restPeriod } = optics().MidrathPreview;
+  const tau = Math.PI * 2;
+  assert.equal(restBreath(0), 0);
+  assert.ok(restBreath(tau * 0.38) > 0.9999);
+  assert.equal(restBreath(tau * 0.93), 0);
+  assert.ok(restBreath(tau * 0.66) > 0.38);
+  let lift = 0,
+    show = false,
+    plumes = 0,
+    rises = 0,
+    visible = false,
+    up = false;
+  const motion = {},
+    rest = {
+      winter: true,
+      base: { height: 1020 },
+      x: 0,
+      size: 1,
+      bottom: 640,
+      motion,
+      parts: [
+        {
+          img: {},
+          x: 252,
+          y: 175,
+          w: 276,
+          h: 288,
+          anchor: [371, 438],
+          period: restPeriod,
+          phase: 0,
+          lift: 1.66,
+          drift: -1.12,
+          turn: -0.0052,
+        },
+      ],
+    };
+  const c = new Proxy(
+    {
+      createRadialGradient: () => ({ addColorStop: noop }),
+      transform: (a, b, d, y) => {
+        lift = y - 1;
+      },
+      drawImage: (img, x, y) => {
+        if (img === motion && y >= 480) show = true;
+      },
+    },
+    { get: (obj, k) => obj[k] || noop }
+  );
+  for (let i = 0; i < 60 * 20; i++) {
+    show = false;
+    breathing(c, rest, i / 20, 1280, 0.75);
+    if (!up && lift > 0.003) rises++;
+    if (!visible && show) plumes++;
+    visible = show;
+    up = lift > 0.003;
+  }
+  assert.equal(rises, 12);
+  assert.equal(plumes, rises);
+});
+test('strong gusts traverse the winter crowns without displacing the tower or the meadow', () => {
+  const { canopy, airAt, crownBend } = optics().MidrathPreview;
+  const spans = [],
+    samples = [],
+    img = { width: 1440, height: 720 };
+  const hub = { scale: 1, cx: 1008.75, cy: 315.4 };
+  const c = new Proxy(
+    { rect: (...args) => spans.push(args), drawImage: (...args) => samples.push(args) },
+    { get: (obj, key) => obj[key] || noop }
+  );
+  canopy(c, img, hub, 1440, 2, airAt(2, 0));
+  assert.equal(spans.length, 0);
+  canopy(c, img, hub, 1440, 2, airAt(2, 1));
+  assert.ok(spans.length > 4);
+  assert.ok(samples.length > spans.length);
+  for (const [x, y, width, height] of spans) {
+    assert.ok(x + width <= 1007 || x >= 1067);
+    assert.ok(y + height <= (x < 1007 ? 443 : 347));
+  }
+  for (const [, x, y, width, height] of samples) assert.ok(width > 0 && height > 0 && Number.isFinite(x + y));
+  const swing = (power) => {
+    const points = Array.from({ length: 180 }, (_, i) => crownBend(i * 0.06, 762, airAt(i * 0.06, power)));
+    return Math.max(...points) - Math.min(...points);
+  };
+  assert.ok(swing(1) > 20 && swing(1) > 4 * swing(0.3));
+});
+test('winter framing keeps the login-shot anchors and fits any viewport', () => {
+  const { winterFrame, shelfLip } = optics().MidrathPreview;
+  const { mill, rest } = winterFrame(1280);
+  const at = (x, y) => [mill.cx + (x - 1008.75) * mill.scale, mill.cy + (y - 315.4) * mill.scale];
+  const [tipX, tipY] = at(1039, 269.4);
+  assert.ok(Math.abs(tipX - 1089) < 10 && Math.abs(tipY - 258) < 4);
+  assert.ok(Math.abs(at(1008.75, 315.4)[1] - 340) < 4);
+  // The responsive layout pulls the resting figure left for a reading gutter;
+  // at the 1440 x 810 login frame its knee now sits at x=408.
+  assert.ok(Math.abs(rest.x + 516 * rest.size - 408) < 2);
+  assert.ok(Math.abs(rest.bottom + (392 - 658) * rest.size - 392) < 2);
+  assert.ok(Math.abs(shelfLip(rest, 1280, 640) - 513) < 3);
+  assert.ok(Math.abs(shelfLip(rest, 1280, 1280) - 565) < 3);
+  for (const width of [250, 333, 640, 848, 1024, 1280, 1720, 2100]) {
+    const { mill, rest } = winterFrame(width);
+    assert.ok(rest.x <= 0 && rest.x + 540 * rest.size < width);
+    assert.ok(mill.cx + 52 * mill.scale < width && mill.cy > 75 * mill.scale);
+    assert.ok(mill.cy + 327 * mill.scale > shelfLip(rest, width, width));
+    assert.ok(shelfLip(rest, width, width) < 580);
+  }
+});
+test('winter blades fade below the viewport and the shelf reaches the floor on tall and wide screens', () => {
+  const { iceGrass, winterShelf, winterFrame } = optics().MidrathPreview;
+  for (const width of [250, 333, 640, 1280, 2100]) {
+    const { rest } = winterFrame(width);
+    const { size } = rest;
+    let root,
+      sy = 1,
+      seen = 0;
+    const c = {
+      save: noop,
+      restore: noop,
+      translate: (x, y) => {
+        root = y;
+      },
+      scale: noop,
+      transform: (a, b, c, d) => {
+        sy = d;
+      },
+      drawImage: (img, sx, y, sw, sh, dx, dy, dw, dh) => {
+        const fade = root + sy * size * (dy + dh * (1 - 39 / sh));
+        assert.ok(fade > 720);
+        seen++;
+      },
+    };
+    for (const wind of [0, 1]) iceGrass(c, { rest, reeds: {} }, 16, wind);
+    assert.ok(seen >= 2);
+    let right = 0;
+    c.drawImage = (img, sx, y, sw, sh, dx, dy, dw, dh) => {
+      if (dy < 600) return;
+      assert.ok(rest.bottom + size * (dy + dh - 658) > 720);
+      right = Math.max(right, rest.x + size * (dx + dw));
+    };
+    winterShelf(c, { height: 1020 }, rest, width);
+    assert.ok(right >= width);
+  }
+});
+test('all 114 action frames loop on the same knee and the mill uses four captured vanes', () => {
+  const { breathing, winterMill } = optics().MidrathPreview;
+  const motion = {},
+    sail = {},
+    calls = [],
+    vanes = [];
+  const c = {
+    save: noop,
+    restore: noop,
+    translate: noop,
+    scale: noop,
+    rotate: noop,
+    transform: noop,
+    beginPath: noop,
+    fill: noop,
+    arc: noop,
+    createRadialGradient: () => ({ addColorStop: noop }),
+    fillRect: noop,
+    drawImage(img, ...args) {
+      if (img === motion) calls.push(args);
+      if (img === sail) vanes.push(args);
+    },
+  };
+  const rest = { x: 0, bottom: 640, size: 0.94, base: { height: 1020 }, parts: [], motion, winter: true };
+  for (let f = 0; f <= 114; f++) breathing(c, rest, (f + 0.01) / 10, 1280);
+  assert.equal(calls.length, 115);
+  assert.equal(new Set(calls.map((a) => a.slice(0, 2).join(','))).size, 114);
+  assert.deepEqual(calls[0], calls.at(-1));
+  for (const a of calls) {
+    assert.ok(a[0] + a[2] <= 576 && a[1] + a[3] <= 480);
+    assert.deepEqual(a.slice(4), [492, 348, 48, 48]);
+  }
+  winterMill(c, { cx: 871, cy: 240, scale: 1, sail, haze: [155, 180, 195], air: 0.32 }, 1.3);
+  assert.equal(vanes.length, 4);
+});
+test('winter breath starts on the exhale, disperses with wind and leaves the perch clear', () => {
+  const { exhale } = optics().MidrathPreview;
+  const calls = [],
+    c = { save: noop, restore: noop, drawImage: (...args) => calls.push(args) };
+  const at = (cycle, wind) => {
+    calls.length = 0;
+    exhale(c, {}, cycle * Math.PI * 2, 0.94, wind);
+    return calls[0];
+  };
+  assert.equal(at(0.32, 0), undefined);
+  const still = at(0.72, 0),
+    gust = at(0.72, 1);
+  assert.ok(still[2] >= 480 && still[2] + still[4] <= 672);
+  assert.ok(gust[5] > still[5] && gust[7] > still[7]);
+  assert.equal(at(1.2, 1), undefined);
+});
+test('Citizen view mounts once, pauses in the background, preserves the pause preference', async () => {
+  const log = [],
+    timers = new Map(),
+    handlers = {},
+    prefs = new Map(),
+    classes = new Set();
+  const on = (key, handler) => {
+    handlers[key] = handler;
+  };
+  const requests = [];
+  const calls = [],
+    transforms = [],
+    discs = [],
+    skies = [];
+  let now = 1;
+  const canvasContext = (canvas) =>
+    new Proxy(
+      {
+        canvas,
+        arc: (x, y, r) => {
+          if (canvas.className === 'sf-landscape' && r === 14) discs.push([x, y]);
+        },
+        transform: (...args) => {
+          if (canvas.className === 'sf-landscape') transforms.push(args);
+        },
+        drawImage: (img, ...args) => {
+          if (canvas.className === 'sf-landscape') {
+            if (!calls.length) skies.push(img);
+            calls.push([img.width, img.height, ...args]);
+          }
+        },
+        createLinearGradient: () => ({ addColorStop: noop }),
+        createRadialGradient: () => ({ addColorStop: noop }),
+      },
+      { get: (obj, k) => obj[k] || noop }
+    );
+  const node = () => ({
+    setAttribute: noop,
+    children: [],
+    appendChild(child) {
+      this.children.push(child);
+      this.child = child;
+    },
+    addEventListener(key, handler) {
+      this[key] = handler;
+      on(key, handler);
+    },
+    getContext() {
+      return canvasContext(this);
+    },
+  });
+  const footer = node(),
+    body = { prepend: (el) => log.push(el), setAttribute: noop };
+  const document = {
+    documentElement: {
+      classList: { contains: (k) => classes.has(k), add: (k) => classes.add(k) },
+      hasAttribute: () => false,
+    },
+    body,
+    addEventListener: on,
+    createElement: node,
+    querySelector: (k) => (k === '.mw-body' ? body : k.startsWith('#footer-places') ? footer : log[0]),
+  };
+  const ctx = {
+    performance: { now: () => now },
+    document,
+    innerWidth: 390,
+    innerHeight: 844,
+    devicePixelRatio: 3,
+    navigator: {},
+    mw: {
+      hook: () => ({ add: noop }),
+      config: { get: (k) => (k === 'skin' ? 'citizen' : 'view') },
+      storage: prefs,
+      util: { getUrl: (k) => k },
+    },
+    Image: class {
+      width = 640;
+      height = 384;
+      set src(url) {
+        requests.push(url);
+        assert.match(url, /^Special:Redirect\/file\/Midrath-(Winter-)?\w+\.webp$/);
+        this.onload();
+      }
+    },
+    matchMedia: () => ({ addEventListener: noop, matches: false }),
+    addEventListener: on,
+    MutationObserver: class {
+      observe() {}
+    },
+    Path2D: class {},
+    setTimeout: (fn, ms) => {
+      timers.set(fn, ms);
+      return fn;
+    },
+    clearTimeout: (id) => timers.delete(id),
+  };
+  ctx.window = ctx;
+  const loaded = [];
+  ctx.mw.loader = {
+    load: (name) => {
+      loaded.push(name);
+      runInNewContext(sky, ctx);
+    },
+  };
+  runInNewContext(source, ctx);
+  assert.deepEqual(loaded, ['ext.gadget.MidrathForecast']);
+  ctx.mw.midrathSky.weatherAt = () => 'heavy.0';
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(log.length, 1);
+  assert.ok(classes.has('sf-has-landscape'));
+  assert.equal(log[0].className, 'sf-landscape');
+  assert.ok(log[0].width * log[0].height <= 1440000);
+  assert.equal(timers.size, 1);
+  assert.equal(requests.length, 6);
+  assert.ok(requests.every((url) => url.includes('Midrath-Winter-')));
+  const season = footer.children[0].child;
+  assert.match(season.textContent, /跟随活动/);
+  const checkDrops = (mode, wet = true) => {
+    calls.length = 0;
+    transforms.length = 0;
+    const tick = [...timers.keys()][0];
+    tick();
+    const snow = calls.some(([w, h]) => w === 48 && h === 48);
+    const rain = calls.some(([w, h]) => w === 18 && h === 96);
+    assert.equal(snow, wet && mode === 'winter');
+    assert.equal(rain, wet && mode === 'normal');
+    if (rain) {
+      const drops = transforms.filter((a) => a[4] === -130);
+      const stems = transforms.filter((a) => a[0] === 1 && a[3] < 1 && a[4] === 0);
+      // A falling streak is drawn down from its tip. Blades extend up from
+      // the root. Opposite shear signs project both in the same direction.
+      assert.equal(drops.length, 3);
+      assert.ok(stems.length > 12);
+      assert.ok(stems.every((a) => a[2] * drops[0][2] < 0));
+      const breathing = transforms.filter((a) => a[0] > 1 && a[3] > 1);
+      assert.equal(breathing.length, 5);
+      assert.ok(new Set(breathing.map((a) => a[3])).size > 1);
+    }
+  };
+  await season.click();
+  assert.equal(prefs.get('sf-season'), 'normal');
+  // Restoring visibility starts immediately at the current preset.
+  document.hidden = true;
+  handlers.visibilitychange();
+  document.hidden = false;
+  handlers.visibilitychange();
+  checkDrops('normal');
+  await season.click();
+  assert.equal(prefs.get('sf-season'), 'winter');
+  checkDrops('winter');
+  ctx.mw.midrathSky.weatherAt = () => 'clear.0';
+  document.hidden = true;
+  handlers.visibilitychange();
+  document.hidden = false;
+  handlers.visibilitychange();
+  checkDrops('winter', false);
+  assert.equal(prefs.get('sf-season'), 'winter');
+  await season.click();
+  assert.equal(requests.length, 10);
+  assert.equal(prefs.get('sf-season'), 'site');
+  assert.match(season.textContent, /跟随活动/);
+  // Exercise the mounted gadget, including its cache, across a three-minute
+  // game time boundary. The blue sun should move even on frames reusing land.
+  const clock = ctx.mw.midrathSky;
+  clock.clockAt = () => ({ hour: 9.997 + (0.00833 * now) / 1000 });
+  skies.length = 0;
+  discs.length = 0;
+  document.hidden = true;
+  handlers.visibilitychange();
+  document.hidden = false;
+  for (let i = 0; i < 14; i++) {
+    calls.length = 0;
+    now += 55;
+    const tick = i === 0 ? handlers.visibilitychange : [...timers.keys()][0];
+    tick();
+  }
+  assert.equal(new Set(skies).size, 2);
+  assert.equal(discs.length, 14);
+  for (let i = 1; i < discs.length; i++) {
+    const dx = discs[i][0] - discs[i - 1][0];
+    assert.ok(dx > 0 && dx < 0.01);
+  }
+  handlers.click();
+  assert.equal(prefs.get('sf-still'), '1');
+  assert.equal(footer.child.child.textContent, '恢复背景动画');
+  assert.deepEqual([...timers.values()], [15000]);
+  document.hidden = true;
+  handlers.visibilitychange();
+  assert.equal(timers.size, 0);
+  document.hidden = false;
+  handlers.visibilitychange();
+  handlers.click();
+  assert.ok([...timers.values()][0] < 100);
+  runInNewContext(source, ctx);
+  assert.equal(log.length, 1);
+});
