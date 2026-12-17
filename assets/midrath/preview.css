@@ -170,24 +170,6 @@ input {
   padding: 0 10px;
   gap: 4px;
 }
-.cloud {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 0 8px 0 11px;
-  border: 1px solid #fff3d040;
-  background: #101721a6;
-  min-height: 42px;
-  border-radius: 9px;
-  color: #e5c792;
-  font-size: 12px;
-  white-space: nowrap;
-}
-.cloud select {
-  height: 38px;
-  padding: 0 3px;
-  font-size: 13px;
-}
 select {
   height: 40px;
   background: transparent;
@@ -210,7 +192,7 @@ option {
 }
 main {
   margin: auto;
-  width: min(720px, 76%);
+  width: min(1080px, calc(100% - 32px));
   padding: 112px 5% 200px;
   line-height: 1.95;
   color: #eee9dd;

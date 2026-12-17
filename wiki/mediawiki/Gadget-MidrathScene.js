@@ -18,8 +18,8 @@
   };
   // Site-wide event switch. Readers may opt out or return to this default.
   const SITE_WINTER = true;
-  // Seconds for one full A→B→C→D cloud-churn cycle at rate 1.
-  const CLOUD_CHURN_SECONDS = 72;
+  // Base seconds for one full A→B→C→D cloud-churn cycle; wind speeds it up.
+  const CLOUD_CHURN_SECONDS = 40;
   const PI = Math.PI;
   const clamp = (x) => Math.max(0, Math.min(1, x));
   const mix = (a, b, u) => a + (b - a) * u;
@@ -970,9 +970,12 @@
       // The sun's flare is a wide soft band only. There is no hard white spine:
       // it grows out of the same anamorphic bloom and melts into the corona.
       const warmPearl = blend(tint, [255, 235, 205], 0.48);
-      ray(-.037,251,21,tint,.45);
-      ray(-.037,251,46,warmPearl,.19);
-      ray(-.037,246,10,warmPearl,.25);
+      ray(-.037,251,44,tint,.46);
+      ray(-.037,251,88,warmPearl,.22);
+      ray(-.037,246,22,warmPearl,.28);
+      // A short, wide inner ray gives the flare a broad root instead of a
+      // needle-like entry into the halo.
+      ray(-.037,160,84,warmPearl,.22);
     }
     const result = c.canvas;
     glareCache.set(key, result);
@@ -2114,7 +2117,6 @@
       angle = 0.24,
       travel = 0,
       cloudPhase = 0,
-      cloudTempo = 1,
       prev = 0,
       handle,
       override = initial,
@@ -2263,7 +2265,8 @@
       }
       if (cache.cloudFrames) {
         const frames = cache.cloudFrames;
-        cloudPhase = (cloudPhase + (dt * cloudTempo * frames.length) / CLOUD_CHURN_SECONDS) % frames.length;
+        const churn = 0.75 + 1.75 * wind;
+        cloudPhase = (cloudPhase + (dt * churn * frames.length) / CLOUD_CHURN_SECONDS) % frames.length;
         const first = Math.floor(cloudPhase) % frames.length;
         const weight = cloudPhase - Math.floor(cloudPhase);
         const second = (first + 1) % frames.length;
@@ -2459,12 +2462,6 @@
       },
       pause(value) {
         paused = value;
-        schedule();
-      },
-      cloudRate(value) {
-        const rate = Number(value);
-        if (!Number.isFinite(rate)) return;
-        cloudTempo = Math.max(0, Math.min(4, rate));
         schedule();
       },
       destroy() {
