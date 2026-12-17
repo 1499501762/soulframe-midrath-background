@@ -2060,7 +2060,7 @@
     const palettes = new Map();
     function seasonFiles(cold) {
       if (!palettes.has(cold)) {
-        const names = ['Rest', 'Grove', 'Thistles', 'Clouds'];
+        const names = ['Rest', 'Grove', 'Thistles', 'Clouds', 'Clouds2'];
         if (cold) names.push('Reeds', 'Motion');
         const prefix = cold ? 'Midrath-Winter-' : 'Midrath-';
         const group = Promise.all(names.map((part) => load(url(prefix + part + '.webp'))));
@@ -2070,7 +2070,7 @@
       return palettes.get(cold);
     }
     let winter = initialWinter;
-    let [subject, tree, flowers, clouds, ice, action] = await seasonFiles(winter);
+    let [subject, tree, flowers, clouds, clouds2, ice, action] = await seasonFiles(winter);
     const moonTexture = await load(url('Midrath-Moon.webp'));
     const sunsTexture = await load(url('Midrath-Suns.webp'));
     let seasonRevision = 0;
@@ -2130,9 +2130,16 @@
       );
       const lights = sourceLights(w, hour, L.clouds);
       const grassTile = (img) => (winter ? illuminate(lightTile(frosted(img, L)), lights) : lightTile(img));
-      const cloud = winter
+      const cloudA = winter
         ? cloudAtlas(clouds, L, lights)
         : colorize(clouds, blend(L.white, L.mid, L.clouds * 0.42), L.mid, 0.14);
+      const cloudB = winter
+        ? cloudAtlas(clouds2, L, lights)
+        : colorize(clouds2, blend(L.white, L.mid, L.clouds * 0.42), L.mid, 0.14);
+      // The two baked time slices are cross-faded at render time. The mixed
+      // canvas supplies the cloud imagery and the scattering masks.
+      const cloudMix = buffer(cloudA.width, cloudA.height);
+      const cloud = cloudMix.canvas;
       const backdrop = buffer(canvas.width, canvas.height);
       backdrop.scale(canvas.width / w, canvas.height / 720);
       heavens(backdrop, w, L, random(743));
@@ -2187,6 +2194,8 @@
         backdrop: backdrop.canvas,
         forest: land.canvas,
         cloud,
+        cloudFrames: [cloudA, cloudB],
+        cloudMix,
         scatter,
         landSurface,
         landLights,
@@ -2228,6 +2237,20 @@
         cache = bake(w, hour, L, key);
         cache.group = group;
         lastBake = now;
+      }
+      if (cache.cloudFrames) {
+        const mix = cache.cloudMix;
+        const weight = 0.5 - 0.5 * Math.cos(time * ((2 * PI) / 96));
+        mix.globalCompositeOperation = 'source-over';
+        mix.globalAlpha = 1;
+        mix.clearRect(0, 0, mix.canvas.width, mix.canvas.height);
+        mix.globalCompositeOperation = 'lighter';
+        mix.globalAlpha = 1 - weight;
+        mix.drawImage(cache.cloudFrames[0], 0, 0);
+        mix.globalAlpha = weight;
+        mix.drawImage(cache.cloudFrames[1], 0, 0);
+        mix.globalAlpha = 1;
+        mix.globalCompositeOperation = 'source-over';
       }
       if (moving) heavens(ctx, w, L, random(743));
       else ctx.drawImage(cache.backdrop, 0, 0, w, 720);

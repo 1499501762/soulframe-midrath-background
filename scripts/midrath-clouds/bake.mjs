@@ -7,6 +7,7 @@ import { resolve } from 'node:path';
 const W = 1088,
   H = 464,
   D = 96;
+const phase = Number(process.argv[3] || 0);
 const totalHeight = 2 * H + H / 4;
 const rgba = Buffer.alloc(W * totalHeight * 4);
 const extinction = new Float32Array((W * H) / 16);
@@ -22,6 +23,18 @@ const noise = createNoise3D(rand);
 // Rain-bearing banks and fair-weather cloud towers. Heights are in atlas pixels.
 // A thin, cooler apron under the billows forms the condensation level.
 function bank(start, h, shapes, base) {
+  if (phase) {
+    // A second time slice: the bank's billows swell and lean a little while
+    // the turbulence is sampled further along the third noise axis.
+    shapes = shapes.map((p, k) => [
+      p[0] + p[2] * 0.09 * Math.sin(phase) * Math.sin(k * 1.73 + 0.6),
+      p[1] + p[3] * 0.11 * Math.sin(phase * 0.9) * Math.cos(k * 1.31 + 0.4),
+      p[2] * (1 + 0.07 * Math.sin(phase * 1.1) * Math.sin(k * 2.1 + 1.2)),
+      p[3] * (1 + 0.09 * Math.sin(phase * 0.7) * Math.cos(k * 1.7 + 0.2)),
+      p[4],
+      p[5],
+    ]);
+  }
   const byX = Array.from({ length: W }, (_, x) =>
     shapes.filter(([cx, , rx]) => Math.abs(cx - x) < rx * 1.5 + 12)
   );
@@ -35,7 +48,7 @@ function bank(start, h, shapes, base) {
     for (let x = 0; x < W; x++) {
       const profile = byX[x];
       const i = x * D;
-      const bend = 10 * noise(x * 0.009, y * 0.011, 7);
+      const bend = 10 * noise(x * 0.009, y * 0.011, 7 + phase * 0.6);
       for (let z = 0; z < D; z++) {
         const index = i + z;
         // Shadow optical depth on the previous horizontal slice, advancing
@@ -56,12 +69,12 @@ function bank(start, h, shapes, base) {
         }
         if (sdf < -0.76) continue;
         const px = x + bend,
-          py = y - 6 * noise(0.021 * x, 0.018 * y, 0.04 * z);
+          py = y - 6 * noise(0.021 * x, 0.018 * y, 0.04 * z + phase * 0.35);
         let f = 0,
           amp = 0.49,
           freq = 0.014;
         for (let j = 0; j < 6; j++) {
-          f += amp * noise(px * freq, py * freq, z * freq * 1.34);
+          f += amp * noise(px * freq, py * freq, z * freq * 1.34 + phase * 0.5);
           amp *= 0.584;
           freq *= 2.06;
         }

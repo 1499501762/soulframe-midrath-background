@@ -1,5 +1,7 @@
 // Rebuild the static scene textures from the 3840×2160 HDR login recording.
 // Usage: node scripts/build-midrath-layers.mjs <video.mp4>   (FFmpeg + libwebp)
+// Cloud-only: node scripts/build-midrath-layers.mjs --clouds-only [phase] [suffix]
+// A suffix (for example 2) writes Midrath-Clouds2.webp for the second time phase.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -11,6 +13,8 @@ mkdirSync(directory, { recursive: true });
 const ffmpeg = (args, input) =>
   execFileSync('ffmpeg', ['-v', 'error', ...args], { maxBuffer: 48 << 20, input });
 const cloudsOnly = source === '--clouds-only';
+const cloudPhase = Number(process.argv[3] || 0);
+const cloudSuffix = process.argv[4] || '';
 const frame = cloudsOnly
   ? null
   : ffmpeg([
@@ -65,7 +69,7 @@ function texture(name, w, h, pixel) {
       '-compression_level',
       '6',
       '-y',
-      resolve(directory, 'Midrath-' + name + '.webp'),
+      resolve(directory, 'Midrath-' + (name === 'Clouds' && cloudSuffix ? 'Clouds' + cloudSuffix : name) + '.webp'),
     ],
     buf
   );
@@ -203,7 +207,13 @@ function density(u, v) {
   const du = octaves[2](u, v) * 0.043,
     dv = octaves[3](u, v) * 0.025;
   let f = 0;
-  for (let i = 0; i < octaves.length; i++) f += (octaves[i](u + du, v + dv) - 0.5) * 0.585 ** i;
+  for (let i = 0; i < octaves.length; i++) {
+    // Each time phase shears the octaves by a different amount, so the cloud
+    // field evolves instead of rigidly translating.
+    const uu = u + du + cloudPhase * i * 0.021,
+      vv = v + dv + cloudPhase * i * 0.013;
+    f += (octaves[i](uu, vv) - 0.5) * 0.585 ** i;
+  }
   return f;
 }
 texture('Clouds', 448, 168, (x, y) => {
