@@ -57,6 +57,8 @@ test('each season separately fits 400 KiB and the gadget files are present', () 
   assert.ok(bytes.reduce((a, b) => a + b) < 400 * 1024);
   const moon = readFileSync(resolve(import.meta.dirname, '../../assets/midrath/Midrath-Moon.webp'));
   assert.equal(moon.toString('ascii', 8, 12), 'WEBP');
+  const suns = readFileSync(resolve(import.meta.dirname, '../../assets/midrath/Midrath-Suns.webp'));
+  assert.equal(suns.toString('ascii', 8, 12), 'WEBP');
   const cold = ['Rest', 'Grove', 'Clouds', 'Reeds', 'Thistles', 'Motion'].map((part) => {
     const file = readFileSync(
       resolve(import.meta.dirname, '../../assets/midrath/winter/Midrath-Winter-' + part + '.webp')
@@ -76,8 +78,8 @@ test('each season separately fits 400 KiB and the gadget files are present', () 
     }
     return file.length;
   });
-  assert.ok(cold.reduce((a, b) => a + b) + moon.length < 400 * 1024);
-  assert.ok(bytes.reduce((a, b) => a + b) + moon.length < 400 * 1024);
+  assert.ok(cold.reduce((a, b) => a + b) + moon.length + suns.length < 400 * 1024);
+  assert.ok(bytes.reduce((a, b) => a + b) + moon.length + suns.length < 400 * 1024);
 });
 // Exercise internal geometry without exposing a testing API in the gadget.
 function optics() {
@@ -88,19 +90,28 @@ function optics() {
     )
   );
 }
-test('sun direction changes, dual suns overlap, moon and snow soften direct light', () => {
+test('entangled suns rise and set together, moon and snow soften direct light', () => {
   const { sourceLights } = optics().MidrathPreview;
   for (const width of [332, 1280, 1880]) {
-    const [early] = sourceLights(width, 7.33, 0);
-    const [late] = sourceLights(width, 20, 0);
+    const morning = sourceLights(width, 7.33, 0);
+    const midday = sourceLights(width, 14.68, 0);
+    const evening = sourceLights(width, 20, 0);
     const [night] = sourceLights(width, 0, 0);
-    const pair = sourceLights(width, 14.68, 0);
-    assert.ok(early.dx < 0 && late.dx > 0 && early.dy < 0 && late.dy < 0);
-    assert.equal(pair.length, 2);
-    assert.ok(pair[0].dx > 0 && pair[1].dx < 0);
-    assert.ok(night.moon && night.strength < early.strength);
-    assert.ok(sourceLights(width, 20, 1)[0].strength < late.strength * 0.04);
-    for (const body of [...pair, early, late, night])
+    // Saphene is no longer a separate morning or evening sun; both travel as one pair.
+    assert.equal(morning.length, 2);
+    assert.equal(midday.length, 2);
+    assert.equal(evening.length, 2);
+    assert.ok(morning.every((body) => body.dx < 0 && body.dy < 0));
+    assert.ok(evening.every((body) => body.dx > 0 && body.dy < 0));
+    assert.ok(midday.every((body) => body.dy < 0));
+    assert.equal(Math.sign(midday[0].dx), Math.sign(midday[1].dx));
+    // The blue companion keeps a fixed, small offset below-right of Mora.
+    const [companion, lead] = midday;
+    assert.ok(companion.x > lead.x && companion.y > lead.y);
+    assert.ok(Math.hypot(companion.x - lead.x, companion.y - lead.y) < 60);
+    assert.ok(night.moon && night.strength < morning[0].strength);
+    assert.ok(sourceLights(width, 20, 1)[0].strength < evening[0].strength * 0.04);
+    for (const body of [...morning, ...midday, ...evening, night])
       assert.ok(Math.abs(Math.hypot(body.dx, body.dy) - 1) < 1e-6);
   }
 });
@@ -167,7 +178,7 @@ test('each disc samples its own moving cloud mask, with no readback or clear-sky
     assert.notEqual(calls[0][5], firstX);
   }
 });
-test('both suns illuminate the winter mill and canopy through independent gaps', () => {
+test('both entangled suns illuminate the winter mill and canopy', () => {
   const ctx = optics();
   const { winterLandscape, groveLight, sourceLights } = ctx.MidrathPreview;
   const calls = [],
@@ -198,11 +209,15 @@ test('both suns illuminate the winter mill and canopy through independent gaps',
   const hub = { cx: 1024, cy: 247, scale: 1.3, sail: {}, haze: [160, 176, 191], air: 0.21 };
   const lights = sourceLights(1280, 14.68, 0.1);
   const landLights = lights.map((body) => groveLight(1280, hub, body, 576, 243));
-  // Each source lights the opposite side of the cylindrical wall.
+  // Each source still supplies an independent wall gradient. The fused pair
+  // shares a side of the tower, but the warm and cool lights stay distinct.
   assert.equal(walls.length, 2);
-  assert.match(walls[0][0], /^rgba\(9,21,38,/);
-  assert.match(walls[1][2], /^rgba\(9,21,38,/);
-  assert.notEqual(walls[0][2], walls[1][0]);
+  for (const stops of walls) {
+    assert.match(stops[0], /^rgba\(/);
+    assert.match(stops[2], /^rgba\(/);
+    assert.notEqual(stops[0], stops[2]);
+  }
+  assert.notDeepEqual(walls[0], walls[1]);
   const ground = surface().getContext(),
     rays = surface().getContext();
   const sources = lights.map(() => ({ disk: { canvas: {} } }));
@@ -222,18 +237,21 @@ test('both suns illuminate the winter mill and canopy through independent gaps',
   assert.equal(landscape.filter(([, , img]) => img === hub.sail).length, 4);
   assert.equal(landscape.filter(([, op, img]) => op === 'source-atop' && img === rays.canvas).length, 2);
 });
-test('solar discs and cloud sampling advance through the old six-second cache boundary', () => {
+test('twin suns and cloud sampling advance through the old six-second cache boundary', () => {
   const ctx = optics();
   const { lightsAt, sourceLights, advanceHour, drawBodies, scattering, positionScattering } =
     ctx.MidrathPreview;
-  const centers = [];
+  const pairDraws = [];
+  const sunsTexture = {};
   const layer = () => ({
     getContext() {
       return new Proxy(
         {
           canvas: this,
           createRadialGradient: () => ({ addColorStop: noop }),
-          arc: (x, y, r) => centers.push([x, y, r]),
+          drawImage: (img, ...args) => {
+            if (img === sunsTexture) pairDraws.push(args);
+          },
         },
         { get: (obj, key) => obj[key] || noop }
       );
@@ -251,16 +269,23 @@ test('solar discs and cloud sampling advance through the old six-second cache bo
     const target = start + (0.00833 * i) / 20;
     hour = advanceHour(hour, target, 0.05);
     assert.equal(hour, target);
-    centers.length = 0;
-    drawBodies(view, lightsAt(w, hour), 0.1, {});
+    pairDraws.length = 0;
+    const bodies = lightsAt(w, hour);
+    drawBodies(view, bodies, 0.1, {}, sunsTexture);
     positionScattering(fx, w, sourceLights(w, hour, 0.1));
-    assert.equal(centers.length, 2);
-    for (const [k, [x, y]] of centers.entries()) {
-      assert.ok(Math.abs(fx.sources[k].x - x * fx.scale) < 1e-6);
-      assert.ok(Math.abs(fx.sources[k].y - y * fx.scale) < 1e-6);
-      if (prev) assert.ok(x > prev[k] && x - prev[k] < 0.04);
+    assert.equal(pairDraws.length, 1);
+    const [sx, sy, sw] = pairDraws[0];
+    const scale = sw / 192,
+      cx = sx + 96 * scale,
+      cy = sy + 97.5 * scale,
+      lead = bodies.find((body) => body.lead);
+    assert.ok(Math.abs(cx - lead.x) < 1e-6 && Math.abs(cy - lead.y) < 1e-6);
+    if (prev) assert.ok(cx > prev && cx - prev < 0.04);
+    prev = cx;
+    for (const [k, body] of bodies.entries()) {
+      assert.ok(Math.abs(fx.sources[k].x - body.x * fx.scale) < 1e-6);
+      assert.ok(Math.abs(fx.sources[k].y - body.y * fx.scale) < 1e-6);
     }
-    prev = centers.map((c) => c[0]);
   }
   assert.ok(advanceHour(23.9, 0.1, 0.025) > 23.9);
   let now = 7,
@@ -480,16 +505,13 @@ test('Citizen view mounts once, pauses in the background, preserves the pause pr
   const requests = [];
   const calls = [],
     transforms = [],
-    discs = [],
+    sunPair = [],
     skies = [];
   let now = 1;
   const canvasContext = (canvas) =>
     new Proxy(
       {
         canvas,
-        arc: (x, y, r) => {
-          if (canvas.className === 'sf-landscape' && r === 14) discs.push([x, y]);
-        },
         transform: (...args) => {
           if (canvas.className === 'sf-landscape') transforms.push(args);
         },
@@ -497,6 +519,7 @@ test('Citizen view mounts once, pauses in the background, preserves the pause pr
           if (canvas.className === 'sf-landscape') {
             if (!calls.length) skies.push(img);
             calls.push([img.width, img.height, ...args]);
+            if (img.url && img.url.includes('Midrath-Suns.webp')) sunPair.push(args);
           }
         },
         createLinearGradient: () => ({ addColorStop: noop }),
@@ -549,6 +572,7 @@ test('Citizen view mounts once, pauses in the background, preserves the pause pr
       height = 384;
       set src(url) {
         requests.push(url);
+        this.url = url;
         assert.match(url, /^Special:Redirect\/file\/Midrath-(Winter-)?\w+\.webp$/);
         this.onload();
       }
@@ -582,9 +606,10 @@ test('Citizen view mounts once, pauses in the background, preserves the pause pr
   assert.equal(log[0].className, 'sf-landscape');
   assert.ok(log[0].width * log[0].height <= 1440000);
   assert.equal(timers.size, 1);
-  assert.equal(requests.length, 7);
+  assert.equal(requests.length, 8);
   assert.equal(requests.filter((url) => url.includes('Midrath-Winter-')).length, 6);
   assert.equal(requests.filter((url) => url.includes('Midrath-Moon.webp')).length, 1);
+  assert.equal(requests.filter((url) => url.includes('Midrath-Suns.webp')).length, 1);
   const season = footer.children[0].child;
   assert.match(season.textContent, /跟随活动/);
   const checkDrops = (mode, wet = true) => {
@@ -628,15 +653,15 @@ test('Citizen view mounts once, pauses in the background, preserves the pause pr
   checkDrops('winter', false);
   assert.equal(prefs.get('sf-season'), 'winter');
   await season.click();
-  assert.equal(requests.length, 11);
+  assert.equal(requests.length, 12);
   assert.equal(prefs.get('sf-season'), 'site');
   assert.match(season.textContent, /跟随活动/);
   // Exercise the mounted gadget, including its cache, across a three-minute
-  // game time boundary. The blue sun should move even on frames reusing land.
+  // game time boundary. The entangled suns should move even on frames reusing land.
   const clock = ctx.mw.midrathSky;
   clock.clockAt = () => ({ hour: 9.997 + (0.00833 * now) / 1000 });
   skies.length = 0;
-  discs.length = 0;
+  sunPair.length = 0;
   document.hidden = true;
   handlers.visibilitychange();
   document.hidden = false;
@@ -647,9 +672,9 @@ test('Citizen view mounts once, pauses in the background, preserves the pause pr
     tick();
   }
   assert.equal(new Set(skies).size, 2);
-  assert.equal(discs.length, 14);
-  for (let i = 1; i < discs.length; i++) {
-    const dx = discs[i][0] - discs[i - 1][0];
+  assert.equal(sunPair.length, 14);
+  for (let i = 1; i < sunPair.length; i++) {
+    const dx = sunPair[i][0] - sunPair[i - 1][0];
     assert.ok(dx > 0 && dx < 0.01);
   }
   handlers.click();

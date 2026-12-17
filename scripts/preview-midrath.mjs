@@ -12,7 +12,7 @@ const files = new Set([
     ...['Rest', 'Grove', 'Thistles', 'Clouds', 'Reeds', 'Motion'].map(
       (n) => 'winter/Midrath-Winter-' + n + '.webp'
     ),
-    ...['Rest', 'Grove', 'Thistles', 'Clouds', 'Moon'].map((n) => 'Midrath-' + n + '.webp'),
+    ...['Rest', 'Grove', 'Thistles', 'Clouds', 'Moon', 'Suns'].map((n) => 'Midrath-' + n + '.webp'),
   ].map((f) => '/assets/midrath/' + f),
   ...['Scene.js', 'Scene.css', 'Sky.js'].map((f) => '/wiki/mediawiki/Gadget-Midrath' + f),
 ]);

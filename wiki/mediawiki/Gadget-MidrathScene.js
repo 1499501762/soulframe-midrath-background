@@ -108,10 +108,13 @@
     }
   }
 
-  // Saphene rises first. The two suns overlap briefly. Iridis crosses midnight.
+  // The two suns are a contact binary: Saphene is the blue companion fused to
+  // Mora's lower-right limb, and the pair rises and sets as one body. Iridis
+  // crosses midnight. The companion offset matches the sun-pair sprite.
+  const SUN_COMPANION = [44.33, 33];
   const celestial = [
-    { start: 5.4, length: 11, color: [143, 224, 255], size: 14 },
-    { start: 11.5, length: 10.9, color: [255, 127, 68], size: 24 },
+    { start: 5.4, length: 17, color: [143, 224, 255], size: 14, companion: true },
+    { start: 5.4, length: 17, color: [255, 127, 68], size: 24, lead: true },
     { start: 20.6, length: 9.7, color: [108, 239, 181], size: 45, moon: true },
   ];
   function lightsAt(w, hour) {
@@ -119,7 +122,13 @@
       .map((body) => {
         const u = ((hour - body.start + 24) % 24) / body.length;
         const alt = u < 1 ? Math.sin(PI * u) : 0;
-        return { ...body, x: w * (0.19 + 0.62 * u), y: 365 - 254 * alt, power: ease(alt * 3) };
+        const [ox, oy] = body.companion ? SUN_COMPANION : [0, 0];
+        return {
+          ...body,
+          x: w * (0.19 + 0.62 * u) + ox,
+          y: 365 - 254 * alt + oy,
+          power: ease(alt * 3),
+        };
       })
       .filter((body) => body.power > 0);
   }
@@ -725,10 +734,10 @@
   // falloff for the air around it, and a soft corona of uneven rays. The
   // anamorphic streak and the ghost chain stay in the lens plate below.
   const bloomCache = new Map();
-  function sunBloom(body) {
+  function sunBloom(body, withRays = true) {
     const { size, color } = body;
     const reach = size === 14 ? 260 : 380;
-    const key = size + ':' + color.join(',');
+    const key = size + ':' + color.join(',') + (withRays ? '' : ':halo');
     if (bloomCache.has(key)) return bloomCache.get(key);
     const R = 320;
     const c = buffer(R * 2, R * 2);
@@ -777,55 +786,59 @@
       [0.6, 0.22],
       [1, 0],
     ]);
-    // Rays fade out towards their tips and never reach the outer halo's
-    // boundary. A wide coloured sheath and a narrow pearl core share one axis.
-    const rayScale = reach / 380;
-    const rayStops = (power) => [
-      [0, power],
-      [0.14, power * 0.74],
-      [0.34, power * 0.42],
-      [0.6, power * 0.14],
-      [0.84, power * 0.028],
-      [1, 0],
-    ];
-    const ray = (angle, length, width, tone, power) => {
-      c.save();
-      c.rotate(angle);
-      c.scale(1, width / length);
-      const g = c.createRadialGradient(0, 0, 0, 0, 0, length);
-      for (const [p, a] of rayStops(power)) g.addColorStop(p, rgb(tone, a));
-      c.fillStyle = g;
-      c.fillRect(-length, -length, length * 2, length * 2);
-      c.restore();
-    };
-    const rays = random(size === 14 ? 313 : 719);
-    // Six main axes, at slightly uneven angles and lengths, read as one
-    // continuous star instead of a compass rose.
-    const axes = [0.45, 0.24, 0.37, 0.52, 0.21, 0.33];
-    const widths = [5.8, 2.4, 3.6, 6.2, 2.0, 3.0];
-    for (let i = 0; i < axes.length; i++) {
-      const angle = (i * PI) / axes.length + (rays() - 0.5) * 0.1;
-      const length = reach * axes[i] * 0.9 * (0.94 + rays() * 0.12);
-      const width = widths[i] * rayScale;
-      ray(angle, length, width * 2.4, tint, 0.1);
-      ray(angle, length, width, pearl, 0.23);
-      // A hair of hot light up the spine of the stronger rays.
-      if (axes[i] > 0.29) ray(angle, length * 0.8, width * 0.34, hot, 0.26);
-    }
-    // Faint filaments fill the spaces between the axes.
-    for (let i = 0; i < 20; i++) {
-      const angle = rays() * PI;
-      const length = reach * (0.07 + rays() * 0.15);
-      const width = (0.8 + rays() * 1.8) * rayScale;
-      ray(angle, length, width, i % 3 ? tint : pearl, 0.055 + rays() * 0.075);
+    // The fused sun sprite already carries the irregular corona, so pair halos
+    // can omit the star spikes and keep only their wide atmospheric light.
+    if (withRays) {
+      // Rays fade out towards their tips and never reach the outer halo's
+      // boundary. A wide coloured sheath and a narrow pearl core share one axis.
+      const rayScale = reach / 380;
+      const rayStops = (power) => [
+        [0, power],
+        [0.14, power * 0.74],
+        [0.34, power * 0.42],
+        [0.6, power * 0.14],
+        [0.84, power * 0.028],
+        [1, 0],
+      ];
+      const ray = (angle, length, width, tone, power) => {
+        c.save();
+        c.rotate(angle);
+        c.scale(1, width / length);
+        const g = c.createRadialGradient(0, 0, 0, 0, 0, length);
+        for (const [p, a] of rayStops(power)) g.addColorStop(p, rgb(tone, a));
+        c.fillStyle = g;
+        c.fillRect(-length, -length, length * 2, length * 2);
+        c.restore();
+      };
+      const rays = random(size === 14 ? 313 : 719);
+      // Six main axes, at slightly uneven angles and lengths, read as one
+      // continuous star instead of a compass rose.
+      const axes = [0.45, 0.24, 0.37, 0.52, 0.21, 0.33];
+      const widths = [5.8, 2.4, 3.6, 6.2, 2.0, 3.0];
+      for (let i = 0; i < axes.length; i++) {
+        const angle = (i * PI) / axes.length + (rays() - 0.5) * 0.1;
+        const length = reach * axes[i] * 0.9 * (0.94 + rays() * 0.12);
+        const width = widths[i] * rayScale;
+        ray(angle, length, width * 2.4, tint, 0.1);
+        ray(angle, length, width, pearl, 0.23);
+        // A hair of hot light up the spine of the stronger rays.
+        if (axes[i] > 0.29) ray(angle, length * 0.8, width * 0.34, hot, 0.26);
+      }
+      // Faint filaments fill the spaces between the axes.
+      for (let i = 0; i < 20; i++) {
+        const angle = rays() * PI;
+        const length = reach * (0.07 + rays() * 0.15);
+        const width = (0.8 + rays() * 1.8) * rayScale;
+        ray(angle, length, width, i % 3 ? tint : pearl, 0.055 + rays() * 0.075);
+      }
     }
     const result = { canvas: c.canvas, reach };
     bloomCache.set(key, result);
     return result;
   }
-  function drawBodies(c, bodies, cover, moonTexture) {
+  function drawBodies(c, bodies, cover, moonTexture, sunsTexture) {
     for (const body of bodies) {
-      const { x, y, power, color, size, moon } = body;
+      const { x, y, power, color, size, moon, lead } = body;
       c.save();
       c.globalAlpha = power * (1 - cover * 0.97);
       if (moon) {
@@ -844,6 +857,19 @@
         c.fillStyle = veil;
         c.fillRect(x - size * 1.3, y - size * 1.3, size * 2.6, size * 2.6);
         c.restore();
+      } else if (body.companion) {
+        // The companion's light still needs the same broad atmospheric halo;
+        // the fused sprite itself is drawn once, by the lead body.
+        const halo = sunBloom(body, false);
+        c.drawImage(halo.canvas, x - halo.reach, y - halo.reach, halo.reach * 2, halo.reach * 2);
+      } else if (lead && sunsTexture) {
+        const halo = sunBloom(body, false);
+        c.drawImage(halo.canvas, x - halo.reach, y - halo.reach, halo.reach * 2, halo.reach * 2);
+        // One sprite for the contact binary. Measured on the 192px asset:
+        // Mora's white core is centred at (96, 97.5) with radius 27.
+        const scale = size / 27;
+        const art = 192 * scale;
+        c.drawImage(sunsTexture, x - 96 * scale, y - 97.5 * scale, art, art);
       } else {
         const bloom = sunBloom(body);
         c.drawImage(bloom.canvas, x - bloom.reach, y - bloom.reach, bloom.reach * 2, bloom.reach * 2);
@@ -920,6 +946,8 @@
   function lensFlares(c,lens,bodies,w,cover,foreground){
     const plate=lens.image;
     for(const [i,body] of bodies.entries()){
+      // The companion shares the leader's optical axis, so one ghost chain is enough.
+      if(body.companion)continue;
       const {x,y,moon,size,color,power}=body;
       const amount=power*(1-ease((cover-.08)/.8))*(moon?.36:size===14?.82:1);
       if(amount<.003)continue;
@@ -1994,6 +2022,7 @@
     let winter = initialWinter;
     let [subject, tree, flowers, clouds, ice, action] = await seasonFiles(winter);
     const moonTexture = await load(url('Midrath-Moon.webp'));
+    const sunsTexture = await load(url('Midrath-Suns.webp'));
     let seasonRevision = 0;
     const ctx = buffer(1, 1),
       canvas = ctx.canvas;
@@ -2152,7 +2181,7 @@
       }
       if (moving) heavens(ctx, w, L, random(743));
       else ctx.drawImage(cache.backdrop, 0, 0, w, 720);
-      drawBodies(ctx, bodies, cover, moonTexture);
+      drawBodies(ctx, bodies, cover, moonTexture, sunsTexture);
       if (cache.scatter) positionScattering(cache.scatter, w, sourceLights(w, hour, cover));
       const span = Math.max(w, 860);
       const flare=cover<.88&&bodies.length>0;

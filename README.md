@@ -1,10 +1,10 @@
 # 密德拉动态背景 · Midrath Dynamic Background
 
-《Soulframe》（祖灵战甲）密德拉岛天空的浏览器动态背景。画面由 Canvas 2D 实时绘制，不依赖视频：两颗太阳与月亮、环状月晕、动态云层与云隙光、雨雪、雷电、季节切换，以及太阳光晕、星芒和镜头反光都在前端生成。
+《Soulframe》（祖灵战甲）密德拉岛天空的浏览器动态背景。画面由 Canvas 2D 实时绘制，不依赖视频：纠缠双日与绿色月亮、环状月晕、动态云层与云隙光、雨雪、雷电、季节切换，以及太阳光晕和镜头反光都在前端生成。
 
 | 冬季晴天 | 冬季多云 |
 | --- | --- |
-| ![双日、光晕与镜头光斑](docs/preview-winter.webp) | ![云隙光、云银边与云透光](docs/preview-clouds.webp) |
+| ![纠缠双日、光晕与镜头光斑](docs/preview-winter.webp) | ![云隙光、云银边与云透光](docs/preview-clouds.webp) |
 
 ![绿色月亮 Iridis 与环状光晕](docs/preview-moon.webp)
 
@@ -23,7 +23,7 @@ node scripts/preview-midrath.mjs
 # 浏览器打开 http://127.0.0.1:41249/
 ```
 
-- 初始为冬季薄云、14:41，方便对比双日；切换天气可看晴空、烈风、阵雨、雷暴以及冬季的降雪。
+- 初始为冬季薄云、14:41，方便观察纠缠双日；切换天气可看晴空、烈风、阵雨、雷暴以及冬季的降雪。
 - “阅读预览”用示例正文模拟页面；“跟随游戏”使用 `Gadget-MidrathSky.js` 的时钟与天气预报算法，离线时以本机时间计时。
 - 点右上角的四角图标或按 `H` 隐藏界面，点画面或按 `Esc` 恢复。
 
@@ -48,9 +48,9 @@ node scripts/benchmark-midrath.mjs
 
 ## 实现概览
 
-- **天体**：Saphene（冷蓝）、Mora（暖橙）与 Iridis（绿月）沿固定天空轨迹移动；日月光照会改变人物、岩石、草叶和风车的受光方向与颜色。Iridis 使用从游戏截图裁切的月面贴图，叠加与光环同色的绿色光幕；外圈是按实机效果绘制的缺口、径向纤维和环状光晕。
-- **太阳光效**：两颗太阳的热核、染色外晕与星芒缓存在一张贴图里，多云时按圆盘遮光比例衰减；镜头层单独保留横向光条和沿光轴排列的内部反射光斑，并随云和前景遮挡一起消失。
-- **动态云与散射**：冬季使用离线烘焙的三维体积云图集，包含两种受光方向和光学厚度图；常态使用卷云贴图。各层以不同速度和风向漂移，并缓慢起伏。每帧把云层与厚度绘制到缩小遮罩，计算云体染色、透射光、云隙光和朝光源的银边；两颗太阳各自独立驱散云层对光线的遮挡。八种原生天气预设来自游戏数据。
+- **纠缠双日与月亮**：Saphene（冷蓝）是贴在 Mora（暖橙）右下缘的伴星，两者作为一对沿同一条天空轨迹起落；日月光照会改变人物、岩石、草叶和风车的受光方向与颜色。双日使用玩家提供的合体素材（橙色日冕与蓝色等离子桥），后方叠有冷、暖两色的宽幅光晕。Iridis 使用从游戏截图裁切的月面贴图，叠加与光环同色的绿色光幕；外圈是按实机效果绘制的缺口、径向纤维和环状光晕。
+- **太阳光效**：双日素材与宽幅光晕按天气遮光比例衰减；镜头层单独保留横向光条和沿光轴排列的内部反射光斑，只由主星触发一次，并随云和前景遮挡一起消失。
+- **动态云与散射**：冬季使用离线烘焙的三维体积云图集，包含两种受光方向和光学厚度图；常态使用卷云贴图。各层以不同速度和风向漂移，并缓慢起伏。每帧把云层与厚度绘制到缩小遮罩，计算云体染色、透射光、云隙光和朝光源的银边；双日的主星和伴星各自独立驱散云层对光线的遮挡。八种原生天气预设来自游戏数据。
 - **冬季**：单独的贴图、降雪、白气、小鸟、风车叶片和霜冻细节；季节可以随活动切换。
 - **稳健性**：支持高 DPI、窄屏、`prefers-reduced-motion`、节省流量模式、纯黑主题、打印和强制颜色模式；页面隐藏时停止绘制。
 - **依赖**：运行时无第三方库，无需读取跨域图片像素或向服务器轮询天气。Node 脚本只用于本地预览、测试和离线重建素材。
@@ -78,11 +78,11 @@ node scripts/benchmark-midrath.mjs
 * MidrathScene[ResourceLoader|default|rights=read|skins=citizen|actions=view|dependencies=mediawiki.util,mediawiki.storage]|MidrathScene.js|MidrathScene.css
 ```
 
-场景通过 `Special:Redirect/file/<文件名>` 加载贴图，因此还需要上传 `assets/midrath/` 与 `assets/midrath/winter/` 中的 WebP（包含月亮贴图 `Midrath-Moon.webp`）。冬季开关是 `Gadget-MidrathScene.js` 顶部的 `SITE_WINTER`。详细说明和重建命令见 [docs/密德拉动态背景.md](docs/密德拉动态背景.md)。
+场景通过 `Special:Redirect/file/<文件名>` 加载贴图，因此还需要上传 `assets/midrath/` 与 `assets/midrath/winter/` 中的 WebP（包含月亮贴图 `Midrath-Moon.webp` 和双日合体图 `Midrath-Suns.webp`）。冬季开关是 `Gadget-MidrathScene.js` 顶部的 `SITE_WINTER`。详细说明和重建命令见 [docs/密德拉动态背景.md](docs/密德拉动态背景.md)。
 
 ## 重建贴图
 
-原始录屏不随仓库发布。重建需要 FFmpeg、libwebp 和对应的固定机位录屏，脚本中的坐标只适用于这些录屏。月面贴图 `Midrath-Moon.webp` 由玩家提供的游戏月面截图裁切去背景后缩放得到，不由录屏脚本生成。命令与素材说明见 [docs/密德拉动态背景.md](docs/密德拉动态背景.md#重建冬季素材)。云层生成器在 `scripts/midrath-clouds/`，使用 `simplex-noise` 离线烘焙。
+原始录屏不随仓库发布。重建需要 FFmpeg、libwebp 和对应的固定机位录屏，脚本中的坐标只适用于这些录屏。月面贴图 `Midrath-Moon.webp` 由玩家提供的游戏月面截图裁切去背景后缩放得到；双日合体图 `Midrath-Suns.webp` 由玩家提供的透明双日素材缩放得到；两者都不由录屏脚本生成。命令与素材说明见 [docs/密德拉动态背景.md](docs/密德拉动态背景.md#重建冬季素材)。云层生成器在 `scripts/midrath-clouds/`，使用 `simplex-noise` 离线烘焙。
 
 ## 授权与致谢
 
