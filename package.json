@@ -1,0 +1,13 @@
+{
+  "name": "soulframe-midrath-background",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "minify:midrath": "node scripts/minify-midrath.mjs",
+    "preview": "node scripts/preview-midrath.mjs",
+    "test": "node --test scripts/test/midrath-scene.test.mjs"
+  },
+  "devDependencies": {
+    "terser": "5.51.4"
+  }
+}

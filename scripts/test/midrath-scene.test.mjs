@@ -9,17 +9,33 @@ const read = (path) => readFileSync(resolve(import.meta.dirname, '../..', path),
 const source = read('wiki/mediawiki/Gadget-MidrathScene.js');
 const sky = read('wiki/mediawiki/Gadget-MidrathSky.js');
 const noop = () => {};
-function preview(scene = source) {
+function preview(scene = source, skyCode = sky) {
   const ctx = {
     performance,
     document: { documentElement: { hasAttribute: () => true } },
     mw: { hook: () => ({ add: noop }) },
   };
   ctx.window = ctx;
-  runInNewContext(sky, ctx);
+  runInNewContext(skyCode, ctx);
   runInNewContext(scene, ctx);
   return ctx;
 }
+test('minified preview bundles load, match the source API and are smaller', () => {
+  const minScene = read('wiki/mediawiki/Gadget-MidrathScene.min.js');
+  const minSky = read('wiki/mediawiki/Gadget-MidrathSky.min.js');
+  const full = preview();
+  const min = preview(minScene, minSky);
+  assert.equal(typeof min.MidrathPreview.create, 'function');
+  assert.equal(typeof min.MidrathPreview.current, 'function');
+  assert.deepEqual(Object.keys(min.MidrathPreview.weather).sort(), Object.keys(full.MidrathPreview.weather).sort());
+  assert.equal(min.MidrathPreview.siteWinter, full.MidrathPreview.siteWinter);
+  for (const seconds of [1796083200, 1798760000]) {
+    assert.deepEqual(min.mw.midrathSky.clockAt(seconds).hour, full.mw.midrathSky.clockAt(seconds).hour);
+    assert.equal(min.mw.midrathSky.weatherAt(seconds), full.mw.midrathSky.weatherAt(seconds));
+  }
+  assert.ok(Buffer.byteLength(minScene) < Buffer.byteLength(source));
+  assert.ok(Buffer.byteLength(minSky) < Buffer.byteLength(sky));
+});
 test('preset coefficients match the native weather data', () => {
   const presets = preview().MidrathPreview.weather;
   const lua = read('wiki/modules/Data_Weather.lua');

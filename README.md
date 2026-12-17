@@ -37,7 +37,14 @@ node scripts/preview-midrath.mjs
 node scripts/pack-midrath-preview.mjs Midrath.html
 ```
 
-运行测试（14 项离线契约测试）：
+预览页和单文件导出加载由源文件生成的 `Gadget-MidrathSky.min.js` 与 `Gadget-MidrathScene.min.js`。修改这两个 Gadget 源文件后重新生成：
+
+```powershell
+npm ci
+npm run minify:midrath
+```
+
+运行测试（18 项离线契约测试）：
 
 ```powershell
 node scripts/test/midrath-scene.test.mjs
@@ -59,7 +66,7 @@ node scripts/benchmark-midrath.mjs
 - **阅读模式构图**：文章栏采用 Citizen 1080px 面板与 3% 左右内边距（正文 1015px）；人物+雪岩以左下角为锚点缩到 86%，依附雪岩的中景草层随之缩放；树林+风车以右下角为锚点缩到 88%，最近的前景白草与天空、日月云不缩放。
 - **稳健性**：支持高 DPI、窄屏、`prefers-reduced-motion`、节省流量模式、纯黑主题、打印和强制颜色模式；页面隐藏时停止绘制。
 - **贴图缓存**：贴图经 Cache Storage 持久化缓存，重复访问不再下载；替换 WebP 时递增 `TEXTURE_CACHE_VERSION`，不可用时自动回退。
-- **依赖**：运行时无第三方库，无需读取跨域图片像素或向服务器轮询天气。小鸟边缘清理只尝试读取同源动作图集，跨域或浏览器拒绝时自动退回原图集。Node 脚本只用于本地预览、测试和离线重建素材。
+- **依赖**：运行时无第三方库，无需读取跨域图片像素或向服务器轮询天气。小鸟边缘清理只尝试读取同源动作图集，跨域或浏览器拒绝时自动退回原图集。预览压缩构建使用 Terser（仅开发期依赖）；Node 脚本只用于本地预览、测试和离线重建素材。
 
 ## 仓库结构
 
@@ -67,17 +74,19 @@ node scripts/benchmark-midrath.mjs
 | --- | --- |
 | `assets/midrath/` | 独立预览页、样式、常态贴图 |
 | `assets/midrath/winter/` | 冬季贴图与小动画 |
-| `wiki/mediawiki/Gadget-MidrathScene.js` | 场景绘制、光照、云遮罩、光效 |
+| `wiki/mediawiki/Gadget-MidrathScene.js` | 场景绘制、光照、云遮罩、光效（维护源码） |
+| `wiki/mediawiki/Gadget-MidrathScene.min.js` | 预览与静态站使用的压缩场景脚本（生成物） |
 | `wiki/mediawiki/Gadget-MidrathScene.css` | 场景层与阅读层的 CSS |
 | `wiki/mediawiki/Gadget-MidrathScene.txt` | 小工具说明 |
-| `wiki/mediawiki/Gadget-MidrathSky.js` | 游戏时钟与天气预报算法 |
+| `wiki/mediawiki/Gadget-MidrathSky.js` | 游戏时钟与天气预报算法（维护源码） |
+| `wiki/mediawiki/Gadget-MidrathSky.min.js` | 预览与静态站使用的压缩预测脚本（生成物） |
 | `wiki/modules/Data_Weather.lua` | 八种天气的原生参数（测试核对用） |
 | `scripts/` | 本地预览、打包、基准、测试与贴图重建脚本 |
 | `docs/密德拉动态背景.md` | 画面实现、站点接入与素材重建说明 |
 
 ## 接入 MediaWiki
 
-把 `wiki/mediawiki/` 下的 `Gadget-MidrathScene.js`、`Gadget-MidrathScene.css`、`Gadget-MidrathScene.txt` 和 `Gadget-MidrathSky.js` 发布到站点的 `MediaWiki:` 命名空间，并在 `MediaWiki:Gadgets-definition` 中加入：
+把 `wiki/mediawiki/` 下的 `Gadget-MidrathScene.js`、`Gadget-MidrathScene.css`、`Gadget-MidrathScene.txt` 和 `Gadget-MidrathSky.js` 发布到站点的 `MediaWiki:` 命名空间，并在 `MediaWiki:Gadgets-definition` 中加入下面的两行。MediaWiki 的 ResourceLoader 默认会压缩这些小工具脚本；`.min.js` 仅供本地预览与静态 Pages 使用。
 
 ```text
 * MidrathForecast[ResourceLoader|hidden|rights=read|skins=citizen|dependencies=mediawiki.api]|MidrathSky.js

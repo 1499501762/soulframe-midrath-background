@@ -14,7 +14,9 @@ const files = new Set([
     ),
     ...['Rest', 'Grove', 'Thistles', 'Clouds', 'Clouds2', 'Clouds3', 'Clouds4', 'Moon', 'Suns'].map((n) => 'Midrath-' + n + '.webp'),
   ].map((f) => '/assets/midrath/' + f),
-  ...['Scene.js', 'Scene.css', 'Sky.js'].map((f) => '/wiki/mediawiki/Gadget-Midrath' + f),
+  ...['Scene.js', 'Scene.min.js', 'Scene.css', 'Sky.js', 'Sky.min.js'].map(
+    (f) => '/wiki/mediawiki/Gadget-Midrath' + f
+  ),
 ]);
 createServer(async (req, res) => {
   const path = req.url.split('?')[0];
