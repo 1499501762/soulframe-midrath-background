@@ -1115,6 +1115,128 @@
     c.drawImage(img, 0, 0);
     return c.canvas;
   }
+  const BIRD_ATLAS_W = 576,
+    BIRD_ATLAS_H = 480,
+    BIRD_ATLAS_CELL = 48,
+    BIRD_ATLAS_COLS = 12,
+    BIRD_FRAMES = 114;
+  const birdMatteCache = new WeakMap();
+  // The source recording's matte left grey background colour in the
+  // semi-transparent feather edge. Bleed the colour of adjacent opaque bird
+  // pixels into those edge pixels before the bird is shaded for the scene.
+  function cleanBirdMatte(img) {
+    if (!img || img.width < BIRD_ATLAS_W || img.height < BIRD_ATLAS_H) return null;
+    if (birdMatteCache.has(img)) return birdMatteCache.get(img);
+    let result = null;
+    try {
+      const c = buffer(BIRD_ATLAS_W, BIRD_ATLAS_H);
+      c.drawImage(img, 0, 0, BIRD_ATLAS_W, BIRD_ATLAS_H, 0, 0, BIRD_ATLAS_W, BIRD_ATLAS_H);
+      const frame = c.getImageData(0, 0, BIRD_ATLAS_W, BIRD_ATLAS_H);
+      if (!frame || !frame.data) throw new Error('pixel access unavailable');
+      const data = frame.data;
+      for (let f = 0; f < BIRD_FRAMES; f++) {
+        const ox = (f % BIRD_ATLAS_COLS) * BIRD_ATLAS_CELL;
+        const oy = Math.floor(f / BIRD_ATLAS_COLS) * BIRD_ATLAS_CELL;
+        for (let y = 0; y < BIRD_ATLAS_CELL; y++) {
+          for (let x = 0; x < BIRD_ATLAS_CELL; x++) {
+            const i = ((oy + y) * BIRD_ATLAS_W + ox + x) * 4;
+            const a = data[i + 3];
+            if (a === 0 || a >= 250) continue;
+            let r = 0,
+              g = 0,
+              b = 0,
+              w = 0;
+            for (let dy = -3; dy <= 3; dy++) {
+              const ny = y + dy;
+              if (ny < 0 || ny >= BIRD_ATLAS_CELL) continue;
+              for (let dx = -3; dx <= 3; dx++) {
+                const nx = x + dx;
+                if (nx < 0 || nx >= BIRD_ATLAS_CELL) continue;
+                const j = ((oy + ny) * BIRD_ATLAS_W + ox + nx) * 4;
+                const na = data[j + 3];
+                if (na < 250) continue;
+                const weight = na / (dx * dx + dy * dy + 0.6);
+                r += data[j] * weight;
+                g += data[j + 1] * weight;
+                b += data[j + 2] * weight;
+                w += weight;
+              }
+            }
+            if (!w) continue;
+            data[i] = Math.round(r / w);
+            data[i + 1] = Math.round(g / w);
+            data[i + 2] = Math.round(b / w);
+          }
+        }
+        // A tiny premultiplied blur feathers that cleaned edge without
+        // dragging the source background colour back into the silhouette.
+        const cell = BIRD_ATLAS_CELL;
+        const linear = new Float32Array(cell * cell * 4);
+        for (let y = 0; y < cell; y++) {
+          for (let x = 0; x < cell; x++) {
+            const i = ((oy + y) * BIRD_ATLAS_W + ox + x) * 4;
+            const k = (y * cell + x) * 4;
+            const a = data[i + 3] / 255;
+            linear[k] = data[i] * a;
+            linear[k + 1] = data[i + 1] * a;
+            linear[k + 2] = data[i + 2] * a;
+            linear[k + 3] = a;
+          }
+        }
+        const weights = [1, 2, 1];
+        for (let y = 0; y < cell; y++) {
+          for (let x = 0; x < cell; x++) {
+            let edge = false;
+            for (let ky = -1; ky <= 1 && !edge; ky++) {
+              for (let kx = -1; kx <= 1; kx++) {
+                if (x + kx < 0 || x + kx >= cell || y + ky < 0 || y + ky >= cell) {
+                  edge = true;
+                  break;
+                }
+                if (linear[((y + ky) * cell + x + kx) * 4 + 3] < 0.99) {
+                  edge = true;
+                  break;
+                }
+              }
+            }
+            if (!edge) continue;
+            let r = 0,
+              g = 0,
+              b = 0,
+              a = 0,
+              total = 0;
+            for (let ky = -1; ky <= 1; ky++) {
+              const ny = y + ky;
+              if (ny < 0 || ny >= cell) continue;
+              for (let kx = -1; kx <= 1; kx++) {
+                const nx = x + kx;
+                if (nx < 0 || nx >= cell) continue;
+                const weight = weights[ky + 1] * weights[kx + 1];
+                const k = (ny * cell + nx) * 4;
+                r += linear[k] * weight;
+                g += linear[k + 1] * weight;
+                b += linear[k + 2] * weight;
+                a += linear[k + 3] * weight;
+                total += weight;
+              }
+            }
+            const i = ((oy + y) * BIRD_ATLAS_W + ox + x) * 4;
+            const alpha = a / total;
+            data[i + 3] = Math.round(alpha * 255);
+            if (a > 0) {
+              data[i] = Math.round(r / a);
+              data[i + 1] = Math.round(g / a);
+              data[i + 2] = Math.round(b / a);
+            }
+          }
+        }
+      }
+      c.putImageData(frame, 0, 0);
+      result = c.canvas;
+    } catch (e) {}
+    birdMatteCache.set(img, result);
+    return result;
+  }
   function cloudBand(c, img, w, y, span, h, offset, amount, fx) {
     if (amount < 0.001) return;
     c.globalAlpha = amount;
@@ -1779,11 +1901,12 @@
       c.restore();
       if (envoy) exhale(c, rest.motion, p, breath, wind);
     }
-    if (rest.motion) {
+    const bird = rest.bird || rest.motion;
+    if (bird) {
       // 10 fps, one original action. Feet sit on the same armour pixel in all
       // 114 cells. Keep the motion separate from the upper-body breathing.
       const frame = Math.floor(time * 10) % 114;
-      c.drawImage(rest.motion, (frame % 12) * 48, Math.floor(frame / 12) * 48, 48, 48, 492, 348, 48, 48);
+      c.drawImage(bird, (frame % 12) * 48, Math.floor(frame / 12) * 48, 48, 48, 492, 348, 48, 48);
     }
     c.restore();
   }
@@ -2308,6 +2431,23 @@
         : Math.min(w * (w < 640 ? 0.245 : 0.184 - 0.055 * wide), 391 * size) - 415 * size;
       const patches = far.map(grassTile);
       const bottom = winter ? frame.rest.bottom : 606 + (size - 0.6) * 113;
+      let bird = null;
+      if (winter && action && action.width >= BIRD_ATLAS_W && action.height >= BIRD_ATLAS_H) {
+        const matte = cleanBirdMatte(action);
+        const base = buffer(BIRD_ATLAS_W, BIRD_ATLAS_H);
+        if (matte) base.drawImage(matte, 0, 0);
+        else base.drawImage(action, 0, 0, BIRD_ATLAS_W, BIRD_ATLAS_H, 0, 0, BIRD_ATLAS_W, BIRD_ATLAS_H);
+        const lit = colorize(base.canvas, tint, shade, clamp(opacity + 0.04));
+        const tile = buffer(BIRD_ATLAS_W, BIRD_ATLAS_H);
+        tile.drawImage(lit, 0, 0);
+        // Soften the cutout with the same atmospheric colour that sits behind
+        // the bird at this time of day, both in sun and at night.
+        tile.globalCompositeOperation = 'source-atop';
+        tile.fillStyle = rgb(blend(L.haze, L.mid, 0.45), clamp(0.14 + 0.07 * L.clouds + 0.05 * L.night));
+        tile.fillRect(0, 0, BIRD_ATLAS_W, BIRD_ATLAS_H);
+        tile.globalCompositeOperation = 'source-over';
+        bird = tile.canvas;
+      }
       // Tint before feathering the cut lines so the translucent seams do not glow.
       const rest = {
         x,
@@ -2315,6 +2455,7 @@
         size,
         winter,
         motion: winter ? lightTile(action) : null,
+        bird,
         ...lightRest(subject, L, winter, tint, shade, opacity, lights),
       };
       const fade = gradient(ctx, 526, 720, [
