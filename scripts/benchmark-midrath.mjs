@@ -161,13 +161,13 @@ const server = createServer(async (req, res) => {
       );
       return res.writeHead(200, { 'Content-Type': 'text/javascript;charset=utf-8' }).end(script);
     }
-    if (/^\/Midrath-Winter-[A-Za-z0-9]+\.webp$/.test(p)) {
+    if (/^\/Midrath-Winter-[A-Za-z0-9]+(?:\.small)?\.(?:webp|avif)$/.test(p)) {
       const bytes = await readFile(resolve(root, 'assets/midrath/winter', p.slice(1)));
-      return res.writeHead(200, { 'Content-Type': 'image/webp' }).end(bytes);
+      return res.writeHead(200, { 'Content-Type': p.endsWith('.avif') ? 'image/avif' : 'image/webp' }).end(bytes);
     }
-    if (/^\/Midrath-[A-Za-z0-9]+\.webp$/.test(p)) {
+    if (/^\/Midrath-[A-Za-z0-9]+(?:\.small)?\.(?:webp|avif)$/.test(p)) {
       const bytes = await readFile(resolve(root, 'assets/midrath', p.slice(1)));
-      return res.writeHead(200, { 'Content-Type': 'image/webp' }).end(bytes);
+      return res.writeHead(200, { 'Content-Type': p.endsWith('.avif') ? 'image/avif' : 'image/webp' }).end(bytes);
     }
     res.writeHead(404).end();
   } catch (err) {

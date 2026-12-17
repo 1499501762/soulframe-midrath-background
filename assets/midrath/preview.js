@@ -9,8 +9,15 @@
   const article = document.querySelector('main');
   let sync = false,
     paused = false;
-  const textureUrl = (name) =>
-    api.textures ? api.textures[name] : name.startsWith('Midrath-Winter-') ? 'winter/' + name : name;
+  const textureUrl = (name) => {
+    if (!api.textures) return name.startsWith('Midrath-Winter-') ? 'winter/' + name : name;
+    // The single-file export inlines the WebP masters only. Map the AVIF and
+    // half-resolution URLs onto those data URLs instead of adding duplicates.
+    const base = name
+      .replace(/\.small(?=\.(?:webp|avif)$)/, '')
+      .replace(/\.(?:webp|avif)$/, '.webp');
+    return api.textures[base] || name;
+  };
   const scene = await api.create(document.body, textureUrl, {
     hour: Number(hour.value) / 60,
     preset: preset.value,

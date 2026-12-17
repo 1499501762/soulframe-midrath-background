@@ -100,6 +100,36 @@ test('each season separately fits 640 KiB and the gadget files are present', () 
   assert.ok(cold.reduce((a, b) => a + b) + moon.length + suns.length < 640 * 1024);
   assert.ok(bytes.reduce((a, b) => a + b) + moon.length + suns.length < 640 * 1024);
 });
+test('AVIF and half-resolution variants cover each season', () => {
+  const groups = [
+    ['assets/midrath', 'Midrath-', ['Rest', 'Grove', 'Thistles', 'Clouds', 'Clouds2', 'Clouds3', 'Clouds4', 'Moon', 'Suns']],
+    ['assets/midrath/winter', 'Midrath-Winter-', ['Rest', 'Grove', 'Thistles', 'Clouds', 'Clouds2', 'Clouds3', 'Clouds4', 'Reeds', 'Motion']],
+  ];
+  const wholeOnly = new Set(['Moon', 'Suns', 'Motion']);
+  for (const [directory, prefix, parts] of groups) {
+    for (const part of parts) {
+      const base = resolve(import.meta.dirname, '../..', directory, prefix + part);
+      const avif = readFileSync(base + '.avif');
+      assert.equal(avif.toString('ascii', 4, 12), 'ftypavif');
+      if (!wholeOnly.has(part)) {
+        const smallWebp = readFileSync(base + '.small.webp');
+        assert.equal(smallWebp.toString('ascii', 8, 12), 'WEBP');
+        const smallAvif = readFileSync(base + '.small.avif');
+        assert.equal(smallAvif.toString('ascii', 4, 12), 'ftypavif');
+      }
+    }
+  }
+});
+test('preview AVIF preloads point at existing winter core files', () => {
+  const html = read('assets/midrath/index.html');
+  const hrefs = [
+    ...html.matchAll(/<link rel="preload" as="image" type="image\/avif" href="([^"]+)"/g),
+  ].map((match) => match[1]);
+  assert.equal(hrefs.length, 13);
+  for (const href of hrefs) {
+    assert.ok(existsSync(resolve(import.meta.dirname, '../..', 'assets/midrath', href)), href);
+  }
+});
 // Exercise internal geometry without exposing a testing API in the gadget.
 function optics() {
   return preview(
@@ -596,7 +626,7 @@ test('Citizen view mounts once, pauses in the background, preserves the pause pr
       set src(url) {
         requests.push(url);
         this.url = url;
-        assert.match(url, /^Special:Redirect\/file\/Midrath-(Winter-)?\w+\.webp$/);
+        assert.match(url, /^Special:Redirect\/file\/Midrath-(Winter-)?\w+(?:\.small)?\.webp$/);
         this.onload();
       }
     },
@@ -633,8 +663,11 @@ test('Citizen view mounts once, pauses in the background, preserves the pause pr
   assert.equal(requests.filter((url) => url.includes('Midrath-Winter-')).length, 9);
   assert.equal(requests.filter((url) => url.includes('Midrath-Moon.webp')).length, 1);
   assert.equal(requests.filter((url) => url.includes('Midrath-Suns.webp')).length, 1);
+  assert.equal(requests.filter((url) => url.includes('Midrath-Winter-Rest.small.webp')).length, 1);
+  assert.equal(requests.filter((url) => url.endsWith('/Midrath-Winter-Rest.webp')).length, 0);
+  assert.equal(requests.filter((url) => url.includes('Midrath-Winter-Motion.webp')).length, 1);
   for (const phase of ['Clouds2', 'Clouds3', 'Clouds4'])
-    assert.equal(requests.filter((url) => url.includes('Midrath-Winter-' + phase + '.webp')).length, 1);
+    assert.equal(requests.filter((url) => url.includes('Midrath-Winter-' + phase + '.small.webp')).length, 1);
   const season = footer.children[0].child;
   assert.match(season.textContent, /跟随活动/);
   const checkDrops = (mode, wet = true) => {
@@ -682,7 +715,8 @@ test('Citizen view mounts once, pauses in the background, preserves the pause pr
   await season.click();
   assert.equal(requests.length, 18);
   for (const phase of ['Clouds2', 'Clouds3', 'Clouds4'])
-    assert.equal(requests.filter((url) => url.includes('Midrath-' + phase + '.webp')).length, 1);
+    assert.equal(requests.filter((url) => url.includes('Midrath-' + phase + '.small.webp')).length, 1);
+  assert.equal(requests.filter((url) => url.includes('Midrath-Rest.small.webp')).length, 1);
   assert.equal(prefs.get('sf-season'), 'site');
   assert.match(season.textContent, /跟随活动/);
   // Exercise the mounted gadget, including its cache, across a three-minute

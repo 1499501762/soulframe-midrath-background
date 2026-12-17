@@ -37,14 +37,17 @@ node scripts/preview-midrath.mjs
 node scripts/pack-midrath-preview.mjs Midrath.html
 ```
 
-预览页和单文件导出加载由源文件生成的 `Gadget-MidrathSky.min.js` 与 `Gadget-MidrathScene.min.js`。修改这两个 Gadget 源文件后重新生成：
+预览页和单文件导出加载由源文件生成的 `Gadget-MidrathSky.min.js` 与 `Gadget-MidrathScene.min.js`。修改脚本或贴图后重新生成对应产物：
 
 ```powershell
 npm ci
 npm run minify:midrath
+npm run variants:midrath
 ```
 
-运行测试（18 项离线契约测试）：
+`variants:midrath` 从现有 WebP 生成 AVIF 版本，以及宽度小于 600px 时使用的 `.small` WebP/AVIF 版本。支持 AVIF 的浏览器优先加载 AVIF，否则回退 WebP；`Moon`、`Suns`、`Motion` 不分小档。`assets/midrath/index.html` 中的 AVIF 预加载对应 `SITE_WINTER=true` 的冬季首屏核心层；切换站点默认季节时要同步更新这组预加载。单文件导出会移除预加载，并把 AVIF/小档 URL 映射回内嵌的 WebP。
+
+运行测试（20 项离线契约测试）：
 
 ```powershell
 node scripts/test/midrath-scene.test.mjs
@@ -65,9 +68,9 @@ node scripts/benchmark-midrath.mjs
 - **冬季**：单独的贴图、降雪、白气、小鸟、风车叶片和霜冻细节；季节可以随活动切换。小鸟动作图集首次绘制时会从邻近鸟身去掉半透明羽缘的灰边与黑边并轻微柔化，再按当前天光、云量和夜色叠加环境雾色，避免原片抠图像贴纸。
 - **阅读模式构图**：文章栏采用 Citizen 1080px 面板与 3% 左右内边距（正文 1015px）；人物+雪岩以左下角为锚点缩到 86%，依附雪岩的中景草层随之缩放；树林+风车以右下角为锚点缩到 88%，最近的前景白草与天空、日月云不缩放。
 - **稳健性**：支持高 DPI、窄屏、`prefers-reduced-motion`、节省流量模式、纯黑主题、打印和强制颜色模式；页面隐藏时停止绘制。
-- **加载与渲染**：首屏的当前季节贴图与共用的 Moon/Suns 贴图并行请求；季节切换时只加载对应季节的层。本地预览服务器对 JS/CSS/HTML 启用 gzip。场景按约 18 fps 的定时器渲染（窄屏约 12 fps），画布像素上限约 144 万；减少动态效果或节省流量模式下改为每 15 秒静态刷新。
+- **加载与渲染**：首屏只等待当前季节核心层与共用的 Moon/Suns 贴图（并行请求）；额外云相位在首帧后加载并合入轮换。支持 AVIF 时优先 AVIF、否则回退 WebP，宽度小于 600px 时使用 `.small` 分辨层；预览页用 AVIF 预加载首屏核心贴图，不支持 AVIF 的浏览器会自动跳过。本地预览服务器对 JS/CSS/HTML 启用 gzip。场景按约 18 fps 的定时器渲染（窄屏约 12 fps），画布像素上限约 144 万；减少动态效果或节省流量模式下改为每 15 秒静态刷新。
 - **贴图缓存**：贴图经 Cache Storage 持久化缓存，重复访问不再下载；替换 WebP 时递增 `TEXTURE_CACHE_VERSION`，不可用时自动回退。
-- **依赖**：运行时无第三方库，无需读取跨域图片像素或向服务器轮询天气。小鸟边缘清理只尝试读取同源动作图集，跨域或浏览器拒绝时自动退回原图集。预览压缩构建使用 Terser（仅开发期依赖）；Node 脚本只用于本地预览、测试和离线重建素材。
+- **依赖**：运行时无第三方库，无需读取跨域图片像素或向服务器轮询天气。小鸟边缘清理只尝试读取同源动作图集，跨域或浏览器拒绝时自动退回原图集。压缩构建使用 Terser、贴图变体生成使用 Sharp（仅开发期依赖）；Node 脚本只用于本地预览、测试和离线重建素材。
 
 ## 仓库结构
 
@@ -85,6 +88,8 @@ node scripts/benchmark-midrath.mjs
 | `scripts/` | 本地预览、打包、基准、测试与贴图重建脚本 |
 | `docs/密德拉动态背景.md` | 画面实现、站点接入与素材重建说明 |
 
+每个 WebP 贴图另有同名 `.avif` 版本；除 `Moon`、`Suns`、`Motion` 外还有 `.small.webp` 与 `.small.avif` 响应式版本。
+
 ## 接入 MediaWiki
 
 把 `wiki/mediawiki/` 下的 `Gadget-MidrathScene.js`、`Gadget-MidrathScene.css`、`Gadget-MidrathScene.txt` 和 `Gadget-MidrathSky.js` 发布到站点的 `MediaWiki:` 命名空间，并在 `MediaWiki:Gadgets-definition` 中加入下面的两行。MediaWiki 的 ResourceLoader 默认会压缩这些小工具脚本；`.min.js` 仅供本地预览与静态 Pages 使用。
@@ -94,7 +99,7 @@ node scripts/benchmark-midrath.mjs
 * MidrathScene[ResourceLoader|default|rights=read|skins=citizen|actions=view|dependencies=mediawiki.util,mediawiki.storage]|MidrathScene.js|MidrathScene.css
 ```
 
-场景通过 `Special:Redirect/file/<文件名>` 加载贴图，因此还需要上传 `assets/midrath/` 与 `assets/midrath/winter/` 中的 WebP（包含月亮贴图 `Midrath-Moon.webp` 和双日合体图 `Midrath-Suns.webp`）。冬季开关是 `Gadget-MidrathScene.js` 顶部的 `SITE_WINTER`。详细说明和重建命令见 [docs/密德拉动态背景.md](docs/密德拉动态背景.md)。
+场景通过 `Special:Redirect/file/<文件名>` 加载贴图，因此还需要上传 `assets/midrath/` 与 `assets/midrath/winter/` 中的全部 WebP、AVIF 与 `.small.*` 变体（包含月亮贴图 `Midrath-Moon.*` 和双日合体图 `Midrath-Suns.*`）。缺少 AVIF 或小档文件时会回退到完整 WebP，但会多一次失败请求；正式部署前请确认所有变体都已上传。冬季开关是 `Gadget-MidrathScene.js` 顶部的 `SITE_WINTER`。详细说明和重建命令见 [docs/密德拉动态背景.md](docs/密德拉动态背景.md)。
 
 ## 重建贴图
 

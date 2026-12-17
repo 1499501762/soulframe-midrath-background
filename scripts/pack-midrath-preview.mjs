@@ -17,6 +17,7 @@ const assets = Object.fromEntries(
   })
 );
 const html = read('index.html')
+  .replace(/<link rel="preload"[^>]*>\s*/g, '')
   .replace(/<link rel="stylesheet" href="([^"]+)">/g, (_, path) => '<style>' + read(path) + '</style>')
   .replace(/<script src="([^"]+)"><\/script>/g, (_, path) => {
     let code = read(path);

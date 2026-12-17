@@ -4,10 +4,12 @@
   "private": true,
   "scripts": {
     "minify:midrath": "node scripts/minify-midrath.mjs",
+    "variants:midrath": "node scripts/build-midrath-variants.mjs",
     "preview": "node scripts/preview-midrath.mjs",
     "test": "node --test scripts/test/midrath-scene.test.mjs"
   },
   "devDependencies": {
+    "sharp": "0.34.5",
     "terser": "5.51.4"
   }
 }

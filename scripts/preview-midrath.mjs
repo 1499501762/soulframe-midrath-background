@@ -4,7 +4,15 @@ import { readFile } from 'node:fs/promises';
 import { extname, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 
-const types = { '.js': 'text/javascript', '.webp': 'image/webp', '.css': 'text/css', '.html': 'text/html' };
+const types = {
+  '.js': 'text/javascript',
+  '.webp': 'image/webp',
+  '.avif': 'image/avif',
+  '.css': 'text/css',
+  '.html': 'text/html',
+};
+const imageAsset =
+  /^\/assets\/midrath\/(?:winter\/)?Midrath-(?:Winter-)?[A-Za-z0-9]+(?:\.small)?\.(?:webp|avif)$/;
 const files = new Set([
   ...[
     'index.html',
@@ -22,11 +30,14 @@ const files = new Set([
 createServer(async (req, res) => {
   const path = req.url.split('?')[0];
   if (path === '/') return res.writeHead(302, { Location: '/assets/midrath/index.html' }).end();
-  if (!files.has(path)) return res.writeHead(404).end();
+  if (!files.has(path) && !imageAsset.test(path)) return res.writeHead(404).end();
   try {
     const bytes = await readFile(resolve(import.meta.dirname, '..', '.' + path));
     const ext = extname(path);
-    const headers = { 'Content-Type': types[ext], 'Cache-Control': 'no-store' };
+    const headers = {
+      'Content-Type': types[ext],
+      'Cache-Control': ext === '.webp' || ext === '.avif' ? 'public, max-age=60' : 'no-store',
+    };
     let body = bytes;
     if (
       (ext === '.js' || ext === '.css' || ext === '.html') &&

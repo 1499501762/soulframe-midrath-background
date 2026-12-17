@@ -109,6 +109,37 @@
     canvas.height = Math.ceil(h);
     return canvas.getContext('2d');
   }
+  // A 1x1 transparent AVIF used to ask the decoder, rather than the user agent
+  // string, whether this browser can paint AVIF. Browsers that only support
+  // WebP skip the preloads as well as the AVIF requests.
+  const AVIF_PROBE =
+    'AAAAHGZ0eXBhdmlmAAAAAG1pZjFhdmlmbWlhZgAAAXBtZXRhAAAAAAAAACFoZGxyAAAAAAAAAABwaWN0AAAAAAAAAAAAAAAAAAAAAA5waXRtAAAAAAABAAAANGlsb2MAAAAAREAAAgABAAAAAAGUAAEAAAAAAAAAGAACAAAAAAGsAAEAAAAAAAAAEwAAADhpaW5mAAAAAAACAAAAFWluZmUCAAAAAAEAAGF2MDEAAAAAFWluZmUCAAAAAAIAAGF2MDEAAAAAr2lwcnAAAACKaXBjbwAAAAxhdjFDgSACAAAAABRpc3BlAAAAAAAAAAEAAAABAAAAEHBpeGkAAAAAAwgICAAAAAxhdjFDgQAcAAAAAA5waXhpAAAAAAEIAAAAOGF1eEMAAAAAdXJuOm1wZWc6bXBlZ0I6Y2ljcDpzeXN0ZW1zOmF1eGlsaWFyeTphbHBoYQAAAAAdaXBtYQAAAAAAAAACAAEDgQIDAAIEhAIFhgAAABppcmVmAAAAAAAAAA5hdXhsAAIAAQABAAAAM21kYXQSAAoHOAAGEBDQaTILHIAppppEAACwE3ISAAoEGAAGFTIJHICmkQACIR5I';
+  const SMALL_TIER_WIDTH = 600;
+  const SMALL_TIER_PARTS = new Set(['Rest', 'Grove', 'Thistles', 'Clouds', 'Clouds2', 'Clouds3', 'Clouds4', 'Reeds']);
+  let avifSupport;
+  function supportsAvif() {
+    if (!avifSupport) {
+      avifSupport = Promise.resolve().then(async () => {
+        if (
+          typeof createImageBitmap !== 'function' ||
+          typeof Blob !== 'function' ||
+          typeof atob !== 'function'
+        )
+          return false;
+        try {
+          const raw = atob(AVIF_PROBE);
+          const bytes = new Uint8Array(raw.length);
+          for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+          const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/avif' }));
+          bitmap.close?.();
+          return true;
+        } catch {
+          return false;
+        }
+      });
+    }
+    return avifSupport;
+  }
   function gradient(c, y0, y1, stops) {
     const g = c.createLinearGradient(0, y0, 0, y1);
     stops.forEach(([p, color]) => g.addColorStop(p, color));
@@ -2322,6 +2353,17 @@
     return { hour: sky.clockAt(now).hour, preset: sky.weatherAt(Math.floor(now)) };
   }
   async function create(host, url, initial = null, initialWinter = SITE_WINTER) {
+    const avif = await supportsAvif();
+    const small = innerWidth < SMALL_TIER_WIDTH;
+    function textureFile(prefix, part) {
+      return prefix + part + (small && SMALL_TIER_PARTS.has(part) ? '.small' : '') + (avif ? '.avif' : '.webp');
+    }
+    function loadTexture(prefix, part) {
+      const preferred = textureFile(prefix, part);
+      const fallback = prefix + part + '.webp';
+      if (preferred === fallback) return load(url(preferred));
+      return load(url(preferred)).catch(() => load(url(fallback)));
+    }
     const palettes = new Map();
     // The first cloud phase is enough for a complete-looking first frame. The
     // other three are requested only after the core scene has loaded, then
@@ -2332,7 +2374,7 @@
         const names = ['Rest', 'Grove', 'Thistles', 'Clouds'];
         if (cold) names.push('Reeds', 'Motion');
         const requests = Object.fromEntries(
-          names.map((part) => [part, load(url(prefix + part + '.webp'))])
+          names.map((part) => [part, loadTexture(prefix, part)])
         );
         const core = Promise.all(names.map((part) => requests[part])).then((images) =>
           Object.fromEntries(names.map((part, i) => [part, images[i]]))
@@ -2346,7 +2388,7 @@
     function seasonExtras(set) {
       if (!set.extra) {
         const names = ['Clouds2', 'Clouds3', 'Clouds4'];
-        set.extra = Promise.all(names.map((part) => load(url(set.prefix + part + '.webp')))).then((images) =>
+        set.extra = Promise.all(names.map((part) => loadTexture(set.prefix, part))).then((images) =>
           Object.fromEntries(names.map((part, i) => [part, images[i]]))
         );
         set.extra.catch(() => {
@@ -2359,8 +2401,8 @@
     const initialSet = seasonSet(winter);
     const [core, moonTexture, sunsTexture] = await Promise.all([
       initialSet.core,
-      load(url('Midrath-Moon.webp')),
-      load(url('Midrath-Suns.webp')),
+      loadTexture('Midrath-', 'Moon'),
+      loadTexture('Midrath-', 'Suns'),
     ]);
     let subject = core.Rest,
       tree = core.Grove,
