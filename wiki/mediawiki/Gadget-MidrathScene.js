@@ -935,9 +935,36 @@
     c.fillStyle = warm;
     c.fillRect(0, 0, 192, 192);
     c.globalCompositeOperation = 'source-over';
-    const result = { canvas: c.canvas, k: 1.55 };
+    // 1.55 * 0.9: the red sun's extra corona is 10% smaller than before.
+    const result = { canvas: c.canvas, k: 1.395 };
     sunAuraCache.set(key, result);
     return result;
+  }
+  // Enlarge only Mora's hot disc, not the pair's baked corona. The extra
+  // corona keeps its own scale, so the larger sun makes it relatively smaller.
+  const SUN_CORE_SCALE = 1.2;
+  const sunCoreCache = new WeakMap();
+  function sunCoreOverlay(texture) {
+    if (!texture || !texture.width || !texture.height) return null;
+    if (sunCoreCache.has(texture)) return sunCoreCache.get(texture);
+    const c = buffer(192, 192);
+    c.save();
+    c.translate(96, 97.5);
+    c.scale(SUN_CORE_SCALE, SUN_CORE_SCALE);
+    c.translate(-96, -97.5);
+    c.drawImage(texture, 0, 0, 192, 192);
+    c.restore();
+    c.globalCompositeOperation = 'destination-in';
+    const r = 27 * SUN_CORE_SCALE;
+    const mask = c.createRadialGradient(96, 97.5, r * 0.92, 96, 97.5, r * 1.04);
+    mask.addColorStop(0, 'rgba(255,255,255,1)');
+    mask.addColorStop(0.65, 'rgba(255,255,255,1)');
+    mask.addColorStop(1, 'rgba(255,255,255,0)');
+    c.fillStyle = mask;
+    c.fillRect(0, 0, 192, 192);
+    c.globalCompositeOperation = 'source-over';
+    sunCoreCache.set(texture, c.canvas);
+    return c.canvas;
   }
   function drawBodies(c, bodies, cover, moonTexture, sunsTexture) {
     for (const body of bodies) {
@@ -968,6 +995,13 @@
         const scale = size / 27;
         const art = 192 * scale;
         c.drawImage(sunsTexture, x - 96 * scale, y - 97.5 * scale, art, art);
+        const core = sunCoreOverlay(sunsTexture);
+        if (core) {
+          c.save();
+          c.globalCompositeOperation = 'screen';
+          c.drawImage(core, x - 96 * scale, y - 97.5 * scale, art, art);
+          c.restore();
+        }
         // The extracted corona is screen-blended over the sprite instead of
         // hiding behind it, so its heat melts into the core and the lens bloom.
         const aura = sunAura(sunsTexture, body);
