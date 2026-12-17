@@ -5,7 +5,7 @@ const base = resolve(import.meta.dirname, '../assets/midrath');
 const read = (path) => readFileSync(resolve(base, path), 'utf8');
 const assets = Object.fromEntries(
   [
-    ...['Rest', 'Grove', 'Clouds', 'Thistles'],
+    ...['Rest', 'Grove', 'Clouds', 'Thistles', 'Moon'],
     ...['Rest', 'Grove', 'Thistles', 'Clouds', 'Reeds', 'Motion'].map((n) => 'Winter-' + n),
   ].map((part) => {
     const name = 'Midrath-' + part + '.webp';

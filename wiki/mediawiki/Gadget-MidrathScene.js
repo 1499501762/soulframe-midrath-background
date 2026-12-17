@@ -280,6 +280,8 @@
     const sources = lights.map((body) => ({
       disk: buffer(1, 1),
       radius: body.size * scale,
+      size: body.size,
+      color: body.color,
       moon: body.moon,
       rim: field(),
       haze: field(),
@@ -288,12 +290,14 @@
       width,
       height,
       scale,
+      cover: L.clouds,
       sources,
       tint: field(),
       diffuse: field(),
       ground,
       mask: layer(),
       depth: layer(),
+      gap: layer(),
       atlas,
       rays: layer(),
       edge: layer(),
@@ -353,8 +357,68 @@
       haze.restore();
     });
   }
+  // Long shafts projecting through the cloud gaps. The sprite is masked by
+  // the cloud map in shineThrough, so each shaft survives only through an
+  // opening and fades naturally as the banks drift across it.
+  const beamCache = new Map();
+  function beamSprite(body) {
+    const { size, color, moon } = body;
+    const key = size + ':' + color.join(',');
+    if (beamCache.has(key)) return beamCache.get(key);
+    const S = 512,
+      R = S / 2;
+    const c = buffer(S, S);
+    const tint = color;
+    const pearl = blend(tint, [255, 250, 232], moon ? 0.28 : 0.44);
+    const hot = blend(tint, [255, 255, 246], moon ? 0.5 : 0.78);
+    const rand = random(moon ? 917 : size === 14 ? 149 : 673);
+    c.translate(R, R);
+    c.globalCompositeOperation = 'lighter';
+    const wedge = (angle, length, spread, tone, power) => {
+      const g = c.createRadialGradient(0, 0, 0, 0, 0, length);
+      g.addColorStop(0, rgb(tone, power));
+      g.addColorStop(0.24, rgb(tone, power * 0.76));
+      g.addColorStop(0.58, rgb(tone, power * 0.3));
+      g.addColorStop(0.84, rgb(tone, power * 0.06));
+      g.addColorStop(1, rgb(tone, 0));
+      c.fillStyle = g;
+      c.beginPath();
+      c.moveTo(0, 0);
+      c.arc(0, 0, length, angle - spread, angle + spread);
+      c.closePath();
+      c.fill();
+    };
+    const shaft = (angle, length, spread, power) => {
+      wedge(angle, length, spread * 2.6, tint, power * 0.42);
+      wedge(angle, length, spread, pearl, power * 0.56);
+      wedge(angle, length * 0.9, spread * 0.5, hot, power * 0.24);
+    };
+    // Irregular long shafts. A few slow angular waves leave broad bright
+    // directions and quieter ones instead of an even star.
+    for (let i = 0; i < 20; i++) {
+      const angle = ((i + 0.5) / 20) * 2 * PI + (rand() - 0.5) * 0.34;
+      const wave =
+        0.56 +
+        0.24 * Math.sin(angle * 3 + 0.6) +
+        0.18 * Math.sin(angle * 5 - 1.2) +
+        (rand() - 0.5) * 0.32;
+      const power = (0.24 + rand() * 0.5) * clamp(wave);
+      const length = R * (0.34 + rand() * 0.64);
+      const spread = 0.02 + rand() * 0.048;
+      shaft(angle, length, spread, power);
+    }
+    // A few wider, fainter fans soften the bundle near the light.
+    for (let i = 0; i < 8; i++) {
+      const angle = rand() * 2 * PI;
+      wedge(angle, R * (0.45 + rand() * 0.45), 0.07 + rand() * 0.1, tint, 0.07 + rand() * 0.08);
+      wedge(angle, R * (0.4 + rand() * 0.4), 0.03 + rand() * 0.035, pearl, 0.09 + rand() * 0.1);
+    }
+    const result = { canvas: c.canvas };
+    beamCache.set(key, result);
+    return result;
+  }
   function shineThrough(c, fx) {
-    const { mask, rays, edge, width, height, scale, shade, sources } = fx;
+    const { mask, gap, rays, edge, width, height, scale, shade, sources } = fx;
     const cloud = mask.canvas;
     const total = sources.reduce((sum, body) => sum + body.strength, 0);
     shade.clearRect(0, 0, 1, 1);
@@ -377,8 +441,17 @@
       c.drawImage(edge.canvas, 0, 0, width / scale, height / scale);
     };
     throughCloud(fx.tint.canvas, 'multiply', 0.78, 0.59);
-    throughCloud(fx.diffuse.canvas, 'lighter', 0.98, 0.86);
-    for (const { disk, x, y, radius, strength, moon, rim, haze } of sources) {
+    throughCloud(fx.diffuse.canvas, 'lighter', 0.98, 0.8);
+    // Cloud gaps are needed once per frame for every light source.
+    gap.clearRect(0, 0, width, height);
+    gap.globalCompositeOperation = 'source-over';
+    gap.globalAlpha = 1;
+    gap.fillStyle = '#fff';
+    gap.fillRect(0, 0, width, height);
+    gap.globalCompositeOperation = 'destination-out';
+    gap.drawImage(cloud, 0, 0);
+    const cloudGate = clamp(fx.cover * 2.2);
+    for (const { disk, x, y, radius, strength, size, color, moon, rim, haze } of sources) {
       // Estimate the occulted fraction across the disc. The 1px composite
       // drives the direct illumination of the foreground as the cloud passes.
       disk.clearRect(0, 0, 1, 1);
@@ -391,21 +464,20 @@
       shade.globalAlpha = strength / Math.max(1, total);
       shade.drawImage(disk.canvas, 0, 0);
 
-      // Integrate transmission along screen-space paths converging on the
-      // actual disc. Gaps pass light and the denser cores cast radial shadows.
+      // Long light shafts from the cached beam sprite, clipped to the gaps
+      // between clouds. They fade as the cloud banks drift over the light.
       const zoom = (target, k) => target.drawImage(cloud, x * (1 - k), y * (1 - k), width * k, height * k);
       rays.clearRect(0, 0, width, height);
+      rays.globalCompositeOperation = 'source-over';
+      rays.globalAlpha = 1;
+      const reach = 620 * scale;
+      rays.drawImage(beamSprite({ size, color, moon }).canvas, x - reach, y - reach, reach * 2, reach * 2);
       rays.globalCompositeOperation = 'lighter';
-      const samples = moon ? 9 : 15;
-      rays.globalAlpha = 1 / samples;
-      for (let step = 0; step < samples; step++) zoom(rays, 1 / (1 - (0.89 * (step + 0.5)) / samples));
-      rays.globalAlpha = 1;
-      rays.globalCompositeOperation = 'source-out';
+      rays.globalAlpha = 0.2;
       rays.drawImage(haze.canvas, 0, 0);
-      rays.globalCompositeOperation = 'destination-out';
-      rays.globalAlpha = 0.52;
-      rays.drawImage(cloud, 0, 0);
       rays.globalAlpha = 1;
+      rays.globalCompositeOperation = 'destination-in';
+      rays.drawImage(gap.canvas, 0, 0);
       // Only a cloud edge facing an opening receives a silver lining.
       edge.clearRect(0, 0, width, height);
       edge.globalCompositeOperation = 'source-over';
@@ -419,10 +491,10 @@
       edge.globalCompositeOperation = 'source-in';
       edge.drawImage(rim.canvas, 0, 0);
       c.globalCompositeOperation = 'screen';
-      c.globalAlpha = clamp(strength * (moon ? 0.6 : 0.88));
+      c.globalAlpha = clamp(strength * cloudGate * (moon ? 0.45 : 0.95));
       c.drawImage(rays.canvas, 0, 0, width / scale, height / scale);
       c.globalCompositeOperation = 'lighter';
-      c.globalAlpha = clamp(strength * (moon ? 0.96 : 0.73));
+      c.globalAlpha = clamp((moon ? 0.2 : 0.32) + strength * (moon ? 0.8 : 1.25));
       c.drawImage(edge.canvas, 0, 0, width / scale, height / scale);
     }
     c.restore();
@@ -431,7 +503,7 @@
     shade.fillStyle = '#101f33';
     shade.fillRect(0, 0, 1, 1);
   }
-  function winterClouds(c, img, w, travel, cover, fx) {
+  function winterClouds(c, img, w, travel, cover, fx, time = 0) {
     if (fx) {
       fx.mask.clearRect(0, 0, fx.width, fx.height);
       fx.depth.clearRect(0, 0, fx.width, fx.height);
@@ -470,12 +542,53 @@
     const high = ease((cover - 0.12) / 0.88);
     // Different condensation heights, scales and wind speeds. The nearest
     // bank is overhead, leaving the horizon readable even in a snow squall.
-    bank(false, 185, size * 1.07, 139, travel * 0.32 + size * 0.16, 0.47 * fair);
-    bank(true, 8 - 107 * high, size * 1.64, 323 + high * 78, travel * 0.76 - size * 0.306, fair);
-    bank(false, 38 - 34 * high, size * 1.45, 211, travel * 0.53 + size * 0.91, cover * 0.67);
-    bank(true, -372 + high * 83, size * 2.02, 509, travel * 1.13 - size * 0.93, 0.12 * fair + 0.78 * high);
-    bank(false, -223, size * 2.66, 438, travel * 1.59 - size * 0.93, high * 0.87);
-    if (fx) shineThrough(c, fx);
+    // Slow breathing offsets and scale changes let the billows evolve instead
+    // of sliding as one rigid sheet.
+    const breath = (phase, speed = 1) => Math.sin(time * 0.085 * speed + phase);
+    bank(
+      false,
+      185 + breath(0.2) * 4,
+      size * 1.07 * (1 + breath(1.3, 0.7) * 0.012),
+      139,
+      travel * 0.32 + size * 0.16 + breath(2.1) * 18,
+      0.47 * fair
+    );
+    bank(
+      true,
+      8 - 107 * high + breath(3.4) * 5,
+      size * 1.64 * (1 + breath(0.7, 0.9) * 0.012),
+      323 + high * 78,
+      travel * 0.76 - size * 0.306 + breath(1.7) * 26,
+      fair
+    );
+    bank(
+      false,
+      38 - 34 * high + breath(4.4) * 3,
+      size * 1.45 * (1 + breath(2.6, 0.8) * 0.01),
+      211,
+      travel * 0.53 + size * 0.91 + breath(0.9) * 14,
+      cover * 0.67
+    );
+    bank(
+      true,
+      -372 + high * 83 + breath(5.1, 0.6) * 5,
+      size * 2.02,
+      509,
+      travel * 1.13 - size * 0.93 + breath(2.9, 1.1) * 30,
+      0.12 * fair + 0.78 * high
+    );
+    bank(
+      false,
+      -223 + breath(1.1, 0.55) * 4,
+      size * 2.66,
+      438,
+      travel * 1.59 - size * 0.93 + breath(3.3, 1.2) * 24,
+      high * 0.87
+    );
+    if (fx) {
+      fx.cover = cover;
+      shineThrough(c, fx);
+    }
   }
   function heavens(c, w, L, rand) {
     c.fillStyle = gradient(c, 0, 470, [
@@ -508,30 +621,120 @@
     const step = Math.min(Math.abs(delta) * (1 - Math.exp(-dt / 0.115)), 18 * dt, 0.73);
     return (hour + Math.sign(delta) * step + 24) % 24;
   }
-  function moonFace() {
-    const face = buffer(108, 108);
-    face.scale(2, 2);
-    circle(face, 27, 27, 27, '#bcfae2');
-    face.clip();
-    const spots = random(903);
-    for (let i = 0; i < 150; i++)
-      circle(face, 54 * spots(), 54 * spots(), spots() * 6, 'rgba(31,94,92,.075)');
-    return face.canvas;
+  // Iridis: the game draws a textured sphere inside a ragged ring of green
+  // light, with a dark gap between them and a wide wash outside. This sprite
+  // is the ring and wash; the moon face is drawn over it by drawBodies.
+  const moonCache = new Map();
+  function moonHalo(body) {
+    const { size, color } = body;
+    const reach = 300;
+    const key = size + ':' + color.join(',');
+    if (moonCache.has(key)) return moonCache.get(key);
+    const R = 320;
+    const c = buffer(R * 2, R * 2);
+    const tint = color;
+    const pearl = blend(tint, [214, 255, 236], 0.45);
+    const hot = blend(tint, [245, 255, 248], 0.72);
+    const ringR = size * 1.56;
+    const band = size * 0.46;
+    const rand = random(1193);
+    c.translate(R, R);
+    c.scale(R / reach, R / reach);
+    c.globalCompositeOperation = 'lighter';
+    const norm = (radius) => Math.max(0, Math.min(1, radius / reach));
+    const stops = (g, entries) => {
+      for (const [radius, tone, alpha] of entries) g.addColorStop(norm(radius), rgb(tone, alpha));
+    };
+    // Wide green wash, kept empty around the disc so the light appears as a
+    // ring rather than a filled ball.
+    const halo = c.createRadialGradient(0, 0, 0, 0, 0, reach);
+    stops(halo, [
+      [0, tint, 0],
+      [ringR * 0.8, tint, 0],
+      [ringR * 0.98, tint, 0.05],
+      [ringR * 1.03, pearl, 0.13],
+      [ringR + band * 0.7, tint, 0.09],
+      [ringR + size * 1.1, tint, 0.045],
+      [ringR + size * 2.6, tint, 0.015],
+      [reach * 0.62, tint, 0.004],
+      [reach, tint, 0],
+    ]);
+    c.fillStyle = halo;
+    c.fillRect(-reach, -reach, reach * 2, reach * 2);
+    // The base of the ring band. Radial fibres break up both edges so the
+    // band never reads as a compass circle.
+    const core = c.createRadialGradient(0, 0, 0, 0, 0, reach);
+    stops(core, [
+      [ringR - band * 0.64, tint, 0],
+      [ringR - band * 0.47, tint, 0.08],
+      [ringR - band * 0.25, pearl, 0.26],
+      [ringR, pearl, 0.4],
+      [ringR + band * 0.25, pearl, 0.3],
+      [ringR + band * 0.47, tint, 0.1],
+      [ringR + band * 0.66, tint, 0],
+    ]);
+    c.fillStyle = core;
+    c.fillRect(-reach, -reach, reach * 2, reach * 2);
+    const puff = (angle, radius, length, width, tone, power) => {
+      c.save();
+      c.rotate(angle);
+      c.translate(radius, 0);
+      c.scale(1, width / length);
+      const g = c.createRadialGradient(0, 0, 0, 0, 0, length);
+      g.addColorStop(0, rgb(tone, power));
+      g.addColorStop(0.36, rgb(tone, power * 0.64));
+      g.addColorStop(0.72, rgb(tone, power * 0.2));
+      g.addColorStop(1, rgb(tone, 0));
+      c.fillStyle = g;
+      c.fillRect(-length, -length, length * 2, length * 2);
+      c.restore();
+    };
+    // Fibres vary around the circumference; a few dim stretches remain.
+    const count = 190;
+    for (let i = 0; i < count; i++) {
+      const angle = ((i + rand()) / count) * 2 * PI;
+      const wave =
+        0.55 +
+        0.25 * Math.sin(angle * 3 + 0.4) +
+        0.17 * Math.sin(angle * 7 - 1.1) +
+        (rand() - 0.5) * 0.34;
+      const strength = clamp(wave);
+      if (strength < 0.07) continue;
+      const wobble = Math.sin(angle * 5 + 0.7) * band * 0.16 + Math.sin(angle * 11 - 0.3) * band * 0.07;
+      const radius = ringR + wobble + (rand() - 0.5) * band * 0.62;
+      const length = size * (0.1 + rand() * 0.26);
+      const width = size * (0.02 + rand() * 0.045);
+      const power = (0.2 + rand() * 0.3) * strength;
+      puff(angle, radius, length, width * 2.2, tint, power * 0.5);
+      puff(angle, radius, length * 0.9, width, pearl, power);
+      if (strength > 0.32) puff(angle, radius, length * 0.7, width * 0.34, hot, power * 0.46);
+    }
+    // A few longer fibres reach out of the band.
+    for (let i = 0; i < 40; i++) {
+      const angle = rand() * 2 * PI;
+      const radius = ringR + (rand() - 0.5) * band * 0.8;
+      const length = size * (0.16 + rand() * 0.28);
+      const width = size * (0.014 + rand() * 0.022);
+      puff(angle, radius, length, width, i % 3 ? tint : pearl, 0.07 + rand() * 0.08);
+    }
+    const result = { canvas: c.canvas, reach };
+    moonCache.set(key, result);
+    return result;
   }
   // One cached sprite per body: a hot centre, a coloured crater, a wide even
   // falloff for the air around it, and a soft corona of uneven rays. The
   // anamorphic streak and the ghost chain stay in the lens plate below.
   const bloomCache = new Map();
   function sunBloom(body) {
-    const { size, color, moon } = body;
-    const reach = moon ? 300 : size === 14 ? 260 : 380;
-    const key = size + ':' + (moon ? 'm' : 's') + ':' + color.join(',');
+    const { size, color } = body;
+    const reach = size === 14 ? 260 : 380;
+    const key = size + ':' + color.join(',');
     if (bloomCache.has(key)) return bloomCache.get(key);
     const R = 320;
     const c = buffer(R * 2, R * 2);
     const tint = color;
-    const pearl = blend(tint, [255, 251, 240], moon ? 0.38 : 0.6);
-    const hot = blend(tint, [255, 255, 246], moon ? 0.56 : 0.84);
+    const pearl = blend(tint, [255, 251, 240], 0.6);
+    const hot = blend(tint, [255, 255, 246], 0.84);
     c.translate(R, R);
     c.scale(R / reach, R / reach);
     c.globalCompositeOperation = 'lighter';
@@ -595,7 +798,7 @@
       c.fillRect(-length, -length, length * 2, length * 2);
       c.restore();
     };
-    const rays = random(moon ? 517 : size === 14 ? 313 : 719);
+    const rays = random(size === 14 ? 313 : 719);
     // Six main axes, at slightly uneven angles and lengths, read as one
     // continuous star instead of a compass rose.
     const axes = [0.45, 0.24, 0.37, 0.52, 0.21, 0.33];
@@ -625,10 +828,13 @@
       const { x, y, power, color, size, moon } = body;
       c.save();
       c.globalAlpha = power * (1 - cover * 0.97);
-      const bloom = sunBloom(body);
-      c.drawImage(bloom.canvas, x - bloom.reach, y - bloom.reach, bloom.reach * 2, bloom.reach * 2);
-      if (moon) c.drawImage(moonTexture, x - size, y - size, 2 * size, 2 * size);
-      else {
+      if (moon) {
+        const halo = moonHalo(body);
+        c.drawImage(halo.canvas, x - halo.reach, y - halo.reach, halo.reach * 2, halo.reach * 2);
+        c.drawImage(moonTexture, x - size, y - size, 2 * size, 2 * size);
+      } else {
+        const bloom = sunBloom(body);
+        c.drawImage(bloom.canvas, x - bloom.reach, y - bloom.reach, bloom.reach * 2, bloom.reach * 2);
         // A small warm limb keeps the disc from reading as a flat white cutout.
         const disc = c.createRadialGradient(x, y, 0, x, y, size);
         disc.addColorStop(0, 'rgba(255,255,251,1)');
@@ -647,7 +853,7 @@
   // of the diffuse glow that can still be seen behind an opaque cloud.
   function glareSprite(body) {
     const c=buffer(512,512);
-    const tint=body.color, pearl=blend(tint,[255,253,241],body.moon?.49:.68);
+    const tint=body.color, pearl=blend(tint,body.moon?[230,255,240]:[255,253,241],body.moon?.26:.68);
     c.translate(256,256);
     c.globalCompositeOperation='lighter';
     glow(c,0,0,235,tint,.22);
@@ -763,11 +969,20 @@
     c.drawImage(img, 0, 0);
     return c.canvas;
   }
-  function cloudBand(c, img, w, y, span, h, offset, amount) {
+  function cloudBand(c, img, w, y, span, h, offset, amount, fx) {
     if (amount < 0.001) return;
     c.globalAlpha = amount;
-    for (let x = (offset % span) - span; x < w; x += span) c.drawImage(img, x, y, span + 0.7, h);
+    if (fx) fx.mask.globalAlpha = fx.depth.globalAlpha = amount;
+    for (let x = (offset % span) - span; x < w; x += span) {
+      c.drawImage(img, x, y, span + 0.7, h);
+      if (fx) {
+        const s = fx.scale;
+        fx.mask.drawImage(img, x * s, y * s, (span + 0.7) * s, h * s);
+        fx.depth.drawImage(fx.atlas, x * s, y * s, (span + 0.7) * s, h * s);
+      }
+    }
     c.globalAlpha = 1;
+    if (fx) fx.mask.globalAlpha = fx.depth.globalAlpha = 1;
   }
   // Compose the two recordings in the same 720-high frame. The login shot
   // places the knee at (516,392) and the mill axle near (1043,338). The
@@ -1766,6 +1981,7 @@
     }
     let winter = initialWinter;
     let [subject, tree, flowers, clouds, ice, action] = await seasonFiles(winter);
+    const moonTexture = await load(url('Midrath-Moon.webp'));
     let seasonRevision = 0;
     const ctx = buffer(1, 1),
       canvas = ctx.canvas;
@@ -1775,8 +1991,7 @@
     const motion = matchMedia('(prefers-reduced-motion: reduce)');
     const black = matchMedia('(forced-colors: active), print');
     const lite = navigator.connection && navigator.connection.saveData;
-    const flake = snowBrush(),
-      moonTexture = moonFace();
+    const flake = snowBrush();
 
     const brushes = [0.65, 1.45, 2.85].map(rainBrush);
     let stormTime = 12.17;
@@ -1834,7 +2049,7 @@
       land.scale(canvas.width / w, canvas.height / 720);
       const frame = winter ? winterFrame(w, innerWidth) : null;
       const hub = forest(land, w, grove, L, frame);
-      const scatter = winter ? scattering(w, lights, L, canvas, clouds) : null;
+      const scatter = scattering(w, lights, L, canvas, clouds);
       const landSurface=scatter?scatter.ground:buffer(canvas.width,canvas.height);
       if(!scatter)landSurface.scale(canvas.width/w,canvas.height/720);
       let landLights;
@@ -1929,15 +2144,55 @@
       if (cache.scatter) positionScattering(cache.scatter, w, sourceLights(w, hour, cover));
       const span = Math.max(w, 860);
       const flare=cover<.88&&bodies.length>0;
-      if (winter) winterClouds(ctx, cache.cloud, w, travel, cover, cache.scatter);
+      if (winter) winterClouds(ctx, cache.cloud, w, travel, cover, cache.scatter, time);
       else {
         const layer=cache.landSurface;
+        const fx = cache.scatter;
+        if (fx) {
+          fx.mask.clearRect(0, 0, fx.width, fx.height);
+          fx.depth.clearRect(0, 0, fx.width, fx.height);
+        }
+        const drift = (phase, speed = 1) => Math.sin(time * 0.085 * speed + phase);
         layer.clearRect(-1,-1,w+2,722);
-        cloudBand(layer, cache.cloud, w, 122, span * 0.85, 214, travel * 0.46, cover * 0.64);
-        cloudBand(layer, cache.cloud, w, -62, span * 1.19, 338, travel + 213, Math.sqrt(cover) * 0.83);
-        cloudBand(layer, cache.cloud, w, -174, span * 1.6, 421, travel * 1.32, cover * cover * 0.65);
+        cloudBand(
+          layer,
+          cache.cloud,
+          w,
+          122 + drift(0.3) * 3,
+          span * 0.85 * (1 + drift(1.1, 0.8) * 0.012),
+          214,
+          travel * 0.46 + drift(2.2) * 16,
+          cover * 0.64,
+          fx
+        );
+        cloudBand(
+          layer,
+          cache.cloud,
+          w,
+          -62 + drift(3.1) * 4,
+          span * 1.19 * (1 + drift(0.6, 0.7) * 0.01),
+          338,
+          travel + 213 + drift(1.4) * 24,
+          Math.sqrt(cover) * 0.83,
+          fx
+        );
+        cloudBand(
+          layer,
+          cache.cloud,
+          w,
+          -174 + drift(4.4, 0.7) * 5,
+          span * 1.6,
+          421,
+          travel * 1.32 + drift(2.8, 1.2) * 30,
+          cover * cover * 0.65,
+          fx
+        );
         ctx.drawImage(layer.canvas,0,0,w,720);
-        if(flare)exposeLens(lens,bodies,w,null,layer.canvas,cache.forest);
+        if(flare)exposeLens(lens,bodies,w,fx,layer.canvas,cache.forest);
+        if (fx) {
+          fx.cover = cover;
+          shineThrough(ctx, fx);
+        }
       }
       // Diffuse the differently coloured discs through passing clouds.
       if (!winter) {

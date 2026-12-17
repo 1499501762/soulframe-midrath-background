@@ -55,6 +55,8 @@ test('each season separately fits 400 KiB and the gadget files are present', () 
     return file.length;
   });
   assert.ok(bytes.reduce((a, b) => a + b) < 400 * 1024);
+  const moon = readFileSync(resolve(import.meta.dirname, '../../assets/midrath/Midrath-Moon.webp'));
+  assert.equal(moon.toString('ascii', 8, 12), 'WEBP');
   const cold = ['Rest', 'Grove', 'Clouds', 'Reeds', 'Thistles', 'Motion'].map((part) => {
     const file = readFileSync(
       resolve(import.meta.dirname, '../../assets/midrath/winter/Midrath-Winter-' + part + '.webp')
@@ -74,7 +76,8 @@ test('each season separately fits 400 KiB and the gadget files are present', () 
     }
     return file.length;
   });
-  assert.ok(cold.reduce((a, b) => a + b) < 400 * 1024);
+  assert.ok(cold.reduce((a, b) => a + b) + moon.length < 400 * 1024);
+  assert.ok(bytes.reduce((a, b) => a + b) + moon.length < 400 * 1024);
 });
 // Exercise internal geometry without exposing a testing API in the gadget.
 function optics() {
@@ -118,6 +121,12 @@ test('each disc samples its own moving cloud mask, with no readback or clear-sky
         translate: noop,
         clearRect: noop,
         fillRect: noop,
+        beginPath: noop,
+        moveTo: noop,
+        arc: noop,
+        closePath: noop,
+        fill: noop,
+        rotate: noop,
         createRadialGradient: () => ({ addColorStop: noop }),
         drawImage: (...args) => calls.push(args),
       };
@@ -573,8 +582,9 @@ test('Citizen view mounts once, pauses in the background, preserves the pause pr
   assert.equal(log[0].className, 'sf-landscape');
   assert.ok(log[0].width * log[0].height <= 1440000);
   assert.equal(timers.size, 1);
-  assert.equal(requests.length, 6);
-  assert.ok(requests.every((url) => url.includes('Midrath-Winter-')));
+  assert.equal(requests.length, 7);
+  assert.equal(requests.filter((url) => url.includes('Midrath-Winter-')).length, 6);
+  assert.equal(requests.filter((url) => url.includes('Midrath-Moon.webp')).length, 1);
   const season = footer.children[0].child;
   assert.match(season.textContent, /跟随活动/);
   const checkDrops = (mode, wet = true) => {
@@ -618,7 +628,7 @@ test('Citizen view mounts once, pauses in the background, preserves the pause pr
   checkDrops('winter', false);
   assert.equal(prefs.get('sf-season'), 'winter');
   await season.click();
-  assert.equal(requests.length, 10);
+  assert.equal(requests.length, 11);
   assert.equal(prefs.get('sf-season'), 'site');
   assert.match(season.textContent, /跟随活动/);
   // Exercise the mounted gadget, including its cache, across a three-minute
