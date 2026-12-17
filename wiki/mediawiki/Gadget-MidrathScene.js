@@ -1835,18 +1835,64 @@
     if (bird) {
       // 10 fps, one original action. Feet sit on the same armour pixel in all
       // 114 cells. Keep the motion separate from the upper-body breathing.
-      const frame = Math.floor(time * 10) % BIRD_FRAMES;
-      c.drawImage(
-        bird,
-        (frame % BIRD_ATLAS_COLS) * BIRD_ATLAS_CELL,
-        Math.floor(frame / BIRD_ATLAS_COLS) * BIRD_ATLAS_CELL,
-        BIRD_ATLAS_CELL,
-        BIRD_ATLAS_CELL,
-        492,
-        348,
-        48,
-        48
-      );
+      const progress = time * 10;
+      const frame = Math.floor(progress) % BIRD_FRAMES;
+      const mix = rest.bird && rest.birdMix;
+      if (mix) {
+        const next = (frame + 1) % BIRD_FRAMES;
+        const fraction = progress - Math.floor(progress);
+        const m = rest.birdMix;
+        m.save();
+        m.setTransform(1, 0, 0, 1, 0, 0);
+        m.globalAlpha = 1;
+        m.globalCompositeOperation = 'source-over';
+        m.clearRect(0, 0, BIRD_ATLAS_CELL, BIRD_ATLAS_CELL);
+        // Additive premultiplied blending gives the same interior alpha as a
+        // single frame while interpolating the pose between the 10fps cells.
+        m.globalCompositeOperation = 'lighter';
+        for (const [index, weight] of [
+          [frame, 1 - fraction],
+          [next, fraction],
+        ]) {
+          if (weight <= 0) continue;
+          m.globalAlpha = weight;
+          m.drawImage(
+            rest.bird,
+            (index % BIRD_ATLAS_COLS) * BIRD_ATLAS_CELL,
+            Math.floor(index / BIRD_ATLAS_COLS) * BIRD_ATLAS_CELL,
+            BIRD_ATLAS_CELL,
+            BIRD_ATLAS_CELL,
+            0,
+            0,
+            BIRD_ATLAS_CELL,
+            BIRD_ATLAS_CELL
+          );
+        }
+        m.restore();
+        c.drawImage(
+          m.canvas,
+          0,
+          0,
+          BIRD_ATLAS_CELL,
+          BIRD_ATLAS_CELL,
+          492,
+          348,
+          48,
+          48
+        );
+      } else {
+        c.drawImage(
+          bird,
+          (frame % BIRD_ATLAS_COLS) * BIRD_ATLAS_CELL,
+          Math.floor(frame / BIRD_ATLAS_COLS) * BIRD_ATLAS_CELL,
+          BIRD_ATLAS_CELL,
+          BIRD_ATLAS_CELL,
+          492,
+          348,
+          48,
+          48
+        );
+      }
     }
     c.restore();
   }
@@ -2440,6 +2486,7 @@
         winter,
         motion: winter ? lightTile(action) : null,
         bird,
+        birdMix: bird ? buffer(BIRD_ATLAS_CELL, BIRD_ATLAS_CELL) : null,
         ...lightRest(subject, L, winter, tint, shade, opacity, lights),
       };
       const fade = gradient(ctx, 526, 720, [
