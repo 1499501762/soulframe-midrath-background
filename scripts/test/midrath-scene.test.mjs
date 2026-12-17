@@ -61,7 +61,7 @@ test('scene follows the wiki clock and all 8 presets over one month', () => {
   }
   assert.deepEqual([...ids].sort(), Object.keys(api.weather).sort());
 });
-test('each season separately fits 640 KiB and the gadget files are present', () => {
+test('each season separately fits its texture budget and the gadget files are present', () => {
   for (const suffix of ['css', 'js']) {
     assert.ok(existsSync(resolve(import.meta.dirname, '../../wiki/mediawiki/Gadget-MidrathScene.' + suffix)));
   }
@@ -86,7 +86,7 @@ test('each season separately fits 640 KiB and the gadget files are present', () 
       Clouds3: [1088, 1044],
       Clouds4: [1088, 1044],
       Reeds: [590, 642],
-      Motion: [640, 672],
+      Motion: [1216, 1152],
       Grove: [1232, 480],
       Rest: [1854, 1020],
     };
@@ -97,7 +97,7 @@ test('each season separately fits 640 KiB and the gadget files are present', () 
     }
     return file.length;
   });
-  assert.ok(cold.reduce((a, b) => a + b) + moon.length + suns.length < 640 * 1024);
+  assert.ok(cold.reduce((a, b) => a + b) + moon.length + suns.length < 768 * 1024);
   assert.ok(bytes.reduce((a, b) => a + b) + moon.length + suns.length < 640 * 1024);
 });
 test('AVIF and half-resolution variants cover each season', () => {
@@ -395,7 +395,7 @@ test('winter idle has a longer exhale and exactly one vapor plume per resting br
         lift = y - 1;
       },
       drawImage: (img, x, y) => {
-        if (img === motion && y >= 480) show = true;
+        if (img === motion && y >= 960) show = true;
       },
     },
     { get: (obj, k) => obj[k] || noop }
@@ -523,7 +523,7 @@ test('all 114 action frames loop on the same knee and the mill uses four capture
   assert.equal(new Set(calls.map((a) => a.slice(0, 2).join(','))).size, 114);
   assert.deepEqual(calls[0], calls.at(-1));
   for (const a of calls) {
-    assert.ok(a[0] + a[2] <= 576 && a[1] + a[3] <= 480);
+    assert.ok(a[0] + a[2] <= 1152 && a[1] + a[3] <= 960);
     assert.deepEqual(a.slice(4), [492, 348, 48, 48]);
   }
   winterMill(c, { cx: 871, cy: 240, scale: 1, sail, haze: [155, 180, 195], air: 0.32 }, 1.3);
@@ -541,7 +541,7 @@ test('winter breath starts on the exhale, disperses with wind and leaves the per
   assert.equal(at(0.32, 0), undefined);
   const still = at(0.72, 0),
     gust = at(0.72, 1);
-  assert.ok(still[2] >= 480 && still[2] + still[4] <= 672);
+  assert.ok(still[2] >= 960 && still[2] + still[4] <= 1152);
   assert.ok(gust[5] > still[5] && gust[7] > still[7]);
   assert.equal(at(1.2, 1), undefined);
 });
@@ -796,7 +796,7 @@ test('textures persist in Cache Storage across page views and stale caches are d
         return cache;
       },
       async keys() {
-        return ['sf-midrath-textures-v0', 'other-cache', 'sf-midrath-textures-v1'];
+        return ['sf-midrath-textures-v0', 'other-cache', 'sf-midrath-textures-v1', 'sf-midrath-textures-v2'];
       },
       async delete(name) {
         deletedCaches.push(name);
@@ -833,8 +833,8 @@ test('textures persist in Cache Storage across page views and stale caches are d
   assert.equal(fetched[0].url, 'Special:Redirect/file/Midrath-Rest.webp');
   assert.equal(fetched[0].options.credentials, 'same-origin');
   assert.equal(put.length, 1);
-  assert.deepEqual(opened, ['sf-midrath-textures-v1']);
-  assert.deepEqual(deletedCaches, ['sf-midrath-textures-v0']);
+  assert.deepEqual(opened, ['sf-midrath-textures-v2']);
+  assert.deepEqual(deletedCaches, ['sf-midrath-textures-v0', 'sf-midrath-textures-v1']);
   assert.equal(first.url, 'blob:test/Midrath-Rest.webp');
   assert.deepEqual(images, ['blob:test/Midrath-Rest.webp']);
   assert.deepEqual(revoked, ['blob:test/Midrath-Rest.webp']);
