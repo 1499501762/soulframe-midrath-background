@@ -951,7 +951,7 @@
     c.globalCompositeOperation = 'source-over';
     // The sprite already carries a rim; keep the extra layer as a small halo
     // rather than enlarging the hot core into a red disc.
-    const result = { canvas: c.canvas, k: 1.3 };
+    const result = { canvas: c.canvas, k: 1.55 };
     sunAuraCache.set(key, result);
     return result;
   }
@@ -1091,33 +1091,6 @@
     plasmaBridgeCache.set(texture, bridge.canvas);
     return bridge.canvas;
   }
-  // Enlarge only Mora's hot disc, not the pair's baked corona. The corona
-  // layers keep their previous size, so the larger sun makes them relatively
-  // smaller without scaling the plasma fan.
-  const SUN_CORE_SCALE = 1.25;
-  const sunCoreCache = new WeakMap();
-  function sunCoreOverlay(texture) {
-    if (!texture || !texture.width || !texture.height) return null;
-    if (sunCoreCache.has(texture)) return sunCoreCache.get(texture);
-    const c = buffer(192, 192);
-    c.save();
-    c.translate(96, 97.5);
-    c.scale(SUN_CORE_SCALE, SUN_CORE_SCALE);
-    c.translate(-96, -97.5);
-    c.drawImage(texture, 0, 0, 192, 192);
-    c.restore();
-    c.globalCompositeOperation = 'destination-in';
-    const r = 27 * SUN_CORE_SCALE;
-    const mask = c.createRadialGradient(96, 97.5, r * 0.92, 96, 97.5, r * 1.04);
-    mask.addColorStop(0, 'rgba(255,255,255,1)');
-    mask.addColorStop(0.65, 'rgba(255,255,255,1)');
-    mask.addColorStop(1, 'rgba(255,255,255,0)');
-    c.fillStyle = mask;
-    c.fillRect(0, 0, 192, 192);
-    c.globalCompositeOperation = 'source-over';
-    sunCoreCache.set(texture, c.canvas);
-    return c.canvas;
-  }
   // Hard sun and plasma layers are composed before the whole pair is faded.
   // Applying opacity once to this single layer avoids the stream showing
   // through a semi-transparent sun during rise and set.
@@ -1129,7 +1102,7 @@
     if (!sunGroupLayer) sunGroupLayer = buffer(SUN_GROUP_PIXELS, SUN_GROUP_PIXELS);
     return sunGroupLayer;
   }
-  function composeSunGroup(x, y, size, source, bridge, core, lead, companion, time, sunsTexture) {
+  function composeSunGroup(x, y, size, source, bridge, lead, companion, time, sunsTexture) {
     const g = sunGroupContext();
     const scale = size / 27;
     const art = 192 * scale;
@@ -1153,10 +1126,6 @@
     g.drawImage(bridge, x - 96 * scale, y - 97.5 * scale, art, art);
     plasmaTransfer(g, lead, companion, time);
     g.drawImage(source, x - 96 * scale, y - 97.5 * scale, art, art);
-    g.save();
-    g.globalCompositeOperation = 'screen';
-    g.drawImage(core, x - 96 * scale, y - 97.5 * scale, art, art);
-    g.restore();
     g.restore();
     g.canvas.midrathSource = sunsTexture;
     return g.canvas;
@@ -1195,9 +1164,9 @@
         const source = cleanSuns(sunsTexture);
         const scale = size / 27;
         const art = 192 * scale;
-        // Keep the previous coronal footprint, but put that bloom behind the
-        // live transfer so the plasma streams are not washed out. The stars
-        // themselves, and Mora's enlarged hot disc, are drawn after it.
+        // Keep the 6485dcb coronal ratio, but put that bloom behind the live
+        // transfer so the plasma streams are not washed out. The sun bodies
+        // themselves are drawn after it.
         const aura = sunAura(source, body);
         const k = aura.k;
         c.save();
@@ -1211,9 +1180,8 @@
         c.drawImage(glare, x - reach, y - reach, reach * 2, reach * 2);
         c.restore();
         const bridge = plasmaBridge(sunsTexture);
-        const core = sunCoreOverlay(sunsTexture);
-        if (bridge && core) {
-          const group = composeSunGroup(x, y, size, source, bridge, core, body, companion, time, sunsTexture);
+        if (bridge) {
+          const group = composeSunGroup(x, y, size, source, bridge, body, companion, time, sunsTexture);
           c.drawImage(
             group,
             x - SUN_GROUP_SIZE / 2,
@@ -1222,15 +1190,8 @@
             SUN_GROUP_SIZE
           );
         } else {
-          if (bridge) c.drawImage(bridge, x - 96 * scale, y - 97.5 * scale, art, art);
           plasmaTransfer(c, body, companion, time);
           c.drawImage(source, x - 96 * scale, y - 97.5 * scale, art, art);
-          if (core) {
-            c.save();
-            c.globalCompositeOperation = 'screen';
-            c.drawImage(core, x - 96 * scale, y - 97.5 * scale, art, art);
-            c.restore();
-          }
         }
       } else {
         const bloom = sunBloom(body);
