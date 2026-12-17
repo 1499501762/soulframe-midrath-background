@@ -832,6 +832,18 @@
         const halo = moonHalo(body);
         c.drawImage(halo.canvas, x - halo.reach, y - halo.reach, halo.reach * 2, halo.reach * 2);
         c.drawImage(moonTexture, x - size, y - size, 2 * size, 2 * size);
+        // The glassy lunar face is lit by the same green light that feeds the
+        // ring: a screen veil washes the relief and spills just past the limb.
+        c.save();
+        c.globalCompositeOperation = 'screen';
+        const veil = c.createRadialGradient(x, y, 0, x, y, size * 1.3);
+        veil.addColorStop(0, 'rgba(190,255,228,.22)');
+        veil.addColorStop(0.45, 'rgba(130,255,205,.28)');
+        veil.addColorStop(0.78, 'rgba(108,239,181,.22)');
+        veil.addColorStop(1, 'rgba(108,239,181,0)');
+        c.fillStyle = veil;
+        c.fillRect(x - size * 1.3, y - size * 1.3, size * 2.6, size * 2.6);
+        c.restore();
       } else {
         const bloom = sunBloom(body);
         c.drawImage(bloom.canvas, x - bloom.reach, y - bloom.reach, bloom.reach * 2, bloom.reach * 2);
