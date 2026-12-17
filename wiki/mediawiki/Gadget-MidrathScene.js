@@ -39,6 +39,18 @@
       document.documentElement.classList.contains('sf-has-landscape')
     );
   }
+  // The reading-mode subject scale also moves the midground grass rooted on
+  // the shelf. The far grove and its field grass scale separately at the right
+  // corner; the closest foreground grass is drawn after this and stays put.
+  function subjectScale(c, draw) {
+    if (!readingMode()) return draw();
+    c.save();
+    c.translate(0, 720);
+    c.scale(READ_SUBJECT_SCALE, READ_SUBJECT_SCALE);
+    c.translate(0, -720);
+    draw();
+    c.restore();
+  }
   const PI = Math.PI;
   const clamp = (x) => Math.max(0, Math.min(1, x));
   const mix = (a, b, u) => a + (b - a) * u;
@@ -2480,7 +2492,7 @@
       const fx = cache.scatter;
       const ground = fx || (flare&&bodies.some(b=>b.y+b.size>128)) ? cache.landSurface : ctx;
       if (ground!==ctx) ground.clearRect(-1, -1, w + 2, 722);
-      meadowWind(ground, w, cache, time, wind);
+      subjectScale(ground, () => meadowWind(ground, w, cache, time, wind));
       const readSubject = readingMode();
       if (!readSubject) {
         breathing(ground, cache.rest, time, w, wind);
@@ -2517,7 +2529,7 @@
         ground.drawImage(temp.canvas, 0, 0);
         ground.restore();
       }
-      lowGrass(ground, w, cache, time, wind);
+      subjectScale(ground, () => lowGrass(ground, w, cache, time, wind));
       // Warm drifting motes in fair weather, faint green fireflies at night.
       if (!winter && cover < 0.65) {
         const rng = random(161);
@@ -2533,7 +2545,7 @@
       spray(ground, w, L, rain, wind, time, cache);
       showers(ground, w, L, rain, wind, time, brushes, 1);
       if (flakes > 0.005) snow(ground, w, L, flakes, wind, time, travel, flake, 1);
-      if (winter) iceGrass(ground, cache, time, wind);
+      if (winter) subjectScale(ground, () => iceGrass(ground, cache, time, wind));
       grasses(ground, w, cache.grass, time, wind);
       if (fx) {
         ground.save();
