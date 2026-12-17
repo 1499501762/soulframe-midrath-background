@@ -112,7 +112,7 @@
   const celestial = [
     { start: 5.4, length: 11, color: [143, 224, 255], size: 14 },
     { start: 11.5, length: 10.9, color: [255, 127, 68], size: 24 },
-    { start: 20.6, length: 9.7, color: [108, 239, 181], size: 27, moon: true },
+    { start: 20.6, length: 9.7, color: [108, 239, 181], size: 45, moon: true },
   ];
   function lightsAt(w, hour) {
     return celestial
