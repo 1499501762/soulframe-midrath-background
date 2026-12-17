@@ -191,9 +191,12 @@ option {
   text-align: center;
 }
 main {
+  --reading-width: min(1080px, calc(100% - 32px));
   margin: auto;
-  width: min(1080px, calc(100% - 32px));
-  padding: 112px 5% 200px;
+  /* Match Citizen's .citizen-body: a 1080px panel whose 3% side padding
+     leaves the 1015px reading column of #mw-content-text. */
+  width: var(--reading-width);
+  padding: 112px calc(var(--reading-width) * 0.03) 200px;
   line-height: 1.95;
   color: #eee9dd;
   font-size: 16px;
@@ -264,9 +267,10 @@ th {
     height: 36px;
   }
   main {
+    --reading-width: 94%;
     width: 94%;
     font-size: 15px;
-    padding: 98px 4% 190px;
+    padding: 98px calc(var(--reading-width) * 0.03) 190px;
   }
   td,
   th {

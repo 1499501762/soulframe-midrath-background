@@ -22,8 +22,8 @@
   const CLOUD_CHURN_SECONDS = 40;
   // Reading mode: pull the near subject toward the lower-left and the far grove
   // toward the lower-right, away from the 1080px article column.
-  const READ_SUBJECT_SCALE = 0.94;
-  const READ_GROVE_SCALE = 0.95;
+  const READ_SUBJECT_SCALE = 0.9;
+  const READ_GROVE_SCALE = 0.92;
   function readingMode() {
     return !!(
       typeof document !== 'undefined' &&
@@ -2417,7 +2417,7 @@
         breathing(temp, cache.rest, time, w, wind);
         temp.restore();
         temp.globalCompositeOperation = 'destination-in';
-        const fadeStart = w * 0.86;
+        const fadeStart = w * (READ_SUBJECT_SCALE - 0.08);
         const fadeEnd = w * READ_SUBJECT_SCALE;
         const mask = temp.createLinearGradient(0, 0, w, 0);
         mask.addColorStop(0, 'rgba(255,255,255,1)');
