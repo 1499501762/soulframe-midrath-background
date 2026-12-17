@@ -20,6 +20,18 @@
   const SITE_WINTER = true;
   // Base seconds for one full A→B→C→D cloud-churn cycle; wind speeds it up.
   const CLOUD_CHURN_SECONDS = 40;
+  // Reading mode: pull the near subject toward the lower-left and the far grove
+  // toward the lower-right, away from the 1080px article column.
+  const READ_SUBJECT_SCALE = 0.94;
+  const READ_GROVE_SCALE = 0.95;
+  function readingMode() {
+    return !!(
+      typeof document !== 'undefined' &&
+      document.documentElement &&
+      document.documentElement.classList &&
+      document.documentElement.classList.contains('sf-has-landscape')
+    );
+  }
   const PI = Math.PI;
   const clamp = (x) => Math.max(0, Math.min(1, x));
   const mix = (a, b, u) => a + (b - a) * u;
@@ -1403,7 +1415,15 @@
     }
     if (flash) glow(c, flash.start, 214, 488, [205, 223, 255], flash.strength * 0.68);
     c.restore();
+    const reading = readingMode();
+    if (reading) {
+      ctx.save();
+      ctx.translate(w, 720);
+      ctx.scale(READ_GROVE_SCALE, READ_GROVE_SCALE);
+      ctx.translate(-w, -720);
+    }
     ctx.drawImage(c.canvas, 0, 0, w, 720);
+    if (reading) ctx.restore();
   }
   function mill(c, { cx, cy, scale }, L, angle) {
     const ink = blend([19, 19, 23], L.haze, 0.285);
@@ -2349,8 +2369,16 @@
         winterLandscape(ctx, cache, w, angle, flash, time, wind);
         if(flare)exposeLens(lens,bodies,w,cache.scatter,null,cache.landSurface.canvas);
       }else {
+        const reading = readingMode();
+        if (reading) {
+          ctx.save();
+          ctx.translate(w, 720);
+          ctx.scale(READ_GROVE_SCALE, READ_GROVE_SCALE);
+          ctx.translate(-w, -720);
+        }
         ctx.drawImage(cache.forest, 0, 0, w, 720);
         mill(ctx, cache.hub, L, angle);
+        if (reading) ctx.restore();
       }
       if (flakes > 0.005) {
         ctx.fillStyle = gradient(ctx, 180, 550, [
@@ -2368,7 +2396,42 @@
       const ground = fx || (flare&&bodies.some(b=>b.y+b.size>128)) ? cache.landSurface : ctx;
       if (ground!==ctx) ground.clearRect(-1, -1, w + 2, 722);
       meadowWind(ground, w, cache, time, wind);
-      breathing(ground, cache.rest, time, w, wind);
+      const readSubject = readingMode();
+      if (!readSubject) {
+        breathing(ground, cache.rest, time, w, wind);
+      } else {
+        // Draw the subject on its own layer so its right edge can be softened
+        // where scaling exposes the grove behind it.
+        if (!cache.restScratch) {
+          cache.restScratch = buffer(ground.canvas.width, ground.canvas.height);
+          cache.restScratch.canvas.className = 'sf-landscape-rest';
+        }
+        const temp = cache.restScratch;
+        temp.setTransform(1, 0, 0, 1, 0, 0);
+        temp.clearRect(0, 0, temp.canvas.width, temp.canvas.height);
+        temp.setTransform(ground.canvas.width / w, 0, 0, ground.canvas.height / 720, 0, 0);
+        temp.save();
+        temp.translate(0, 720);
+        temp.scale(READ_SUBJECT_SCALE, READ_SUBJECT_SCALE);
+        temp.translate(0, -720);
+        breathing(temp, cache.rest, time, w, wind);
+        temp.restore();
+        temp.globalCompositeOperation = 'destination-in';
+        const fadeStart = w * 0.86;
+        const fadeEnd = w * READ_SUBJECT_SCALE;
+        const mask = temp.createLinearGradient(0, 0, w, 0);
+        mask.addColorStop(0, 'rgba(255,255,255,1)');
+        mask.addColorStop(fadeStart / w, 'rgba(255,255,255,1)');
+        mask.addColorStop(fadeEnd / w, 'rgba(255,255,255,0)');
+        mask.addColorStop(1, 'rgba(255,255,255,0)');
+        temp.fillStyle = mask;
+        temp.fillRect(0, 0, w, 720);
+        temp.globalCompositeOperation = 'source-over';
+        ground.save();
+        ground.setTransform(1, 0, 0, 1, 0, 0);
+        ground.drawImage(temp.canvas, 0, 0);
+        ground.restore();
+      }
       lowGrass(ground, w, cache, time, wind);
       // Warm drifting motes in fair weather, faint green fireflies at night.
       if (!winter && cover < 0.65) {

@@ -519,7 +519,8 @@ test('Citizen view mounts once, pauses in the background, preserves the pause pr
       {
         canvas,
         transform: (...args) => {
-          if (canvas.className === 'sf-landscape') transforms.push(args);
+          if (canvas.className === 'sf-landscape' || canvas.className === 'sf-landscape-rest')
+            transforms.push(args);
         },
         drawImage: (img, ...args) => {
           if (canvas.className === 'sf-landscape') {
