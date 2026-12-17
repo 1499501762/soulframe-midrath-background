@@ -177,22 +177,8 @@
   // crosses midnight. The companion offset matches the sun-pair sprite.
   const SUN_COMPANION = [44.33, 33];
   const celestial = [
-    {
-      start: 5.4,
-      length: 17,
-      color: [143, 224, 255],
-      corona: [104, 198, 255],
-      size: 14,
-      companion: true,
-    },
-    {
-      start: 5.4,
-      length: 17,
-      color: [255, 127, 68],
-      corona: [255, 205, 124],
-      size: 24,
-      lead: true,
-    },
+    { start: 5.4, length: 17, color: [143, 224, 255], size: 14, companion: true },
+    { start: 5.4, length: 17, color: [255, 127, 68], corona: [255, 205, 124], size: 24, lead: true },
     { start: 20.6, length: 9.7, color: [108, 239, 181], size: 54, moon: true },
   ];
   function lightsAt(w, hour) {
@@ -368,8 +354,8 @@
       disk: buffer(1, 1),
       radius: body.size * scale,
       size: body.size,
-      // Visible scattering uses the corona colour; the surface lighting keeps
-      // the warmer body colour supplied by sourceLights().
+      // Visible scattering uses the yellow corona; surface lighting keeps the
+      // warmer body color supplied by sourceLights().
       color: body.corona || body.color,
       moon: body.moon,
       rim: field(),
@@ -821,11 +807,11 @@
   // falloff for the air around it, and a soft corona of uneven rays. The
   // anamorphic streak and the ghost chain stay in the lens plate below.
   const bloomCache = new Map();
-  function sunBloom(body, withRays = true, reachLimit = 0) {
+  function sunBloom(body, withRays = true) {
     const { size, color, corona } = body;
-    const reach = reachLimit || (size === 14 ? 260 : 380);
+    const reach = size === 14 ? 260 : 380;
     const tint = corona || color;
-    const key = size + ':' + tint.join(',') + (withRays ? '' : ':halo') + ':' + reach;
+    const key = size + ':' + tint.join(',') + (withRays ? '' : ':halo');
     if (bloomCache.has(key)) return bloomCache.get(key);
     const R = 320;
     const c = buffer(R * 2, R * 2);
@@ -949,189 +935,11 @@
     c.fillStyle = warm;
     c.fillRect(0, 0, 192, 192);
     c.globalCompositeOperation = 'source-over';
-    // The sprite already carries a rim; keep the extra layer as a small halo
-    // rather than enlarging the hot core into a red disc.
     const result = { canvas: c.canvas, k: 1.55 };
     sunAuraCache.set(key, result);
     return result;
   }
-  // Saphene spills three slow, writhing lightning strands into Mora. Each has
-  // a white-hot core inside a diffuse blue halo. They fan radially from the
-  // blue star; the authentic bridge plate beneath keeps the two suns fused.
-  const lightningRandom = random(9041);
-  const lightningSegments = 22;
-  const lightningStrands = Array.from({ length: 3 }, (_, lane) => ({
-    lane: lane - 1,
-    spread: 0.86 + lightningRandom() * 0.26,
-    phase: lightningRandom() * 2 * PI,
-    phase2: lightningRandom() * 2 * PI,
-    drift: 0.045 + lightningRandom() * 0.035,
-    seed: Math.floor(lightningRandom() * 1e9),
-    jitter: Array.from({ length: lightningSegments + 1 }, () => lightningRandom() - 0.5),
-  }));
-  function valueNoise(x, seed) {
-    const i = Math.floor(x);
-    const f = x - i;
-    const fade = f * f * (3 - 2 * f);
-    const hash = (n) => {
-      let h = Math.imul((n + seed) ^ 0x9e3779b9, 0x85ebca6b);
-      h ^= h >>> 13;
-      h = Math.imul(h, 0xc2b2ae35);
-      h ^= h >>> 16;
-      return (h >>> 0) / 4294967296 - 0.5;
-    };
-    return hash(i) + (hash(i + 1) - hash(i)) * fade;
-  }
-  function plasmaTransfer(c, lead, companion, time) {
-    if (!companion || c.globalAlpha < 0.01) return;
-    const base = c.globalAlpha;
-    const dx = lead.x - companion.x,
-      dy = lead.y - companion.y;
-    const distance = Math.hypot(dx, dy);
-    if (distance < 1) return;
-    const fan = companion.size * 1.75;
-    const passes = [
-      [18, [36, 110, 255], 0.05],
-      [10, [54, 140, 255], 0.16],
-      [5, [100, 185, 255], 0.38],
-      [2.5, [210, 240, 255], 0.6],
-      [1.4, [255, 255, 255], 0.78],
-    ];
-    c.save();
-    c.translate(companion.x, companion.y);
-    c.rotate(Math.atan2(dy, dx));
-    c.globalCompositeOperation = 'source-over';
-    c.lineCap = 'round';
-    c.lineJoin = 'round';
-    c.filter = 'blur(0.6px)';
-    const points = new Array(lightningSegments + 1);
-    for (const bolt of lightningStrands) {
-      const slow = time * bolt.drift;
-      for (let i = 0; i <= lightningSegments; i++) {
-        const t = i / lightningSegments;
-        const env = Math.sin(PI * t);
-        const lane = bolt.lane * fan * bolt.spread * t;
-        const jag = bolt.jitter[i] * 1.7 * env;
-        const n1 = valueNoise(t * 4.5 + slow + bolt.phase, bolt.seed) * 2.2 * env;
-        const n2 = valueNoise(t * 9 - slow * 0.7 + bolt.phase2, bolt.seed + 131) * 1.2 * env;
-        points[i] = [t * distance, lane + jag + n1 + n2];
-      }
-      for (const [width, color, alpha] of passes) {
-        c.globalAlpha = base * alpha;
-        c.lineWidth = width;
-        c.strokeStyle = rgb(color, 1);
-        c.beginPath();
-        c.moveTo(points[0][0], points[0][1]);
-        for (let i = 1; i <= lightningSegments; i++) c.lineTo(points[i][0], points[i][1]);
-        c.stroke();
-      }
-    }
-    c.filter = 'none';
-    c.restore();
-  }
-  // The sprite carries a painted bridge. Remove only that corridor, leaving
-  // both star cores intact, so the live transfer can sit behind the pair.
-  const cleanSunsCache = new WeakMap();
-  function cleanSuns(texture) {
-    if (!texture || !texture.width || !texture.height) return texture;
-    if (cleanSunsCache.has(texture)) return cleanSunsCache.get(texture);
-    const clean = buffer(192, 192);
-    clean.drawImage(texture, 0, 0, 192, 192);
-    const erase = buffer(192, 192);
-    erase.filter = 'blur(3px)';
-    erase.strokeStyle = '#fff';
-    erase.lineWidth = 60;
-    erase.beginPath();
-    erase.moveTo(96, 97.5);
-    erase.lineTo(145.87, 134.63);
-    erase.stroke();
-    erase.filter = 'none';
-    erase.globalCompositeOperation = 'destination-out';
-    erase.beginPath();
-    erase.arc(96, 97.5, 28.5, 0, 2 * PI);
-    erase.fill();
-    erase.beginPath();
-    erase.arc(145.87, 134.63, 17, 0, 2 * PI);
-    erase.fill();
-    clean.globalCompositeOperation = 'destination-out';
-    clean.drawImage(erase.canvas, 0, 0);
-    clean.globalCompositeOperation = 'source-over';
-    clean.canvas.midrathSource = texture;
-    cleanSunsCache.set(texture, clean.canvas);
-    return clean.canvas;
-  }
-  // Keep the real plasma fan on its own transparent plate. The cleaned base
-  // and this plate are complements, so the sun pair keeps its original fusion
-  // while the live layer can be animated behind the stars.
-  const plasmaBridgeCache = new WeakMap();
-  function plasmaBridge(texture) {
-    if (!texture || !texture.width || !texture.height) return null;
-    if (plasmaBridgeCache.has(texture)) return plasmaBridgeCache.get(texture);
-    const bridge = buffer(192, 192);
-    bridge.drawImage(texture, 0, 0, 192, 192);
-    const mask = buffer(192, 192);
-    mask.filter = 'blur(3px)';
-    mask.strokeStyle = '#fff';
-    mask.lineWidth = 60;
-    mask.beginPath();
-    mask.moveTo(96, 97.5);
-    mask.lineTo(145.87, 134.63);
-    mask.stroke();
-    mask.filter = 'none';
-    mask.globalCompositeOperation = 'destination-out';
-    mask.beginPath();
-    mask.arc(96, 97.5, 28.5, 0, 2 * PI);
-    mask.fill();
-    mask.beginPath();
-    mask.arc(145.87, 134.63, 17, 0, 2 * PI);
-    mask.fill();
-    bridge.globalCompositeOperation = 'destination-in';
-    bridge.drawImage(mask.canvas, 0, 0);
-    bridge.globalCompositeOperation = 'source-over';
-    plasmaBridgeCache.set(texture, bridge.canvas);
-    return bridge.canvas;
-  }
-  // Hard sun and plasma layers are composed before the whole pair is faded.
-  // Applying opacity once to this single layer avoids the stream showing
-  // through a semi-transparent sun during rise and set.
-  const SUN_GROUP_SIZE = 240;
-  const SUN_GROUP_SCALE = 2;
-  const SUN_GROUP_PIXELS = SUN_GROUP_SIZE * SUN_GROUP_SCALE;
-  let sunGroupLayer;
-  function sunGroupContext() {
-    if (!sunGroupLayer) sunGroupLayer = buffer(SUN_GROUP_PIXELS, SUN_GROUP_PIXELS);
-    return sunGroupLayer;
-  }
-  function composeSunGroup(x, y, size, source, bridge, lead, companion, time, sunsTexture) {
-    const g = sunGroupContext();
-    const scale = size / 27;
-    const art = 192 * scale;
-    g.save();
-    g.setTransform(1, 0, 0, 1, 0, 0);
-    g.globalAlpha = 1;
-    g.globalCompositeOperation = 'source-over';
-    g.clearRect(0, 0, SUN_GROUP_PIXELS, SUN_GROUP_PIXELS);
-    g.restore();
-    g.save();
-    g.globalAlpha = 1;
-    g.globalCompositeOperation = 'source-over';
-    g.setTransform(
-      SUN_GROUP_SCALE,
-      0,
-      0,
-      SUN_GROUP_SCALE,
-      (SUN_GROUP_SIZE / 2 - x) * SUN_GROUP_SCALE,
-      (SUN_GROUP_SIZE / 2 - y) * SUN_GROUP_SCALE
-    );
-    g.drawImage(bridge, x - 96 * scale, y - 97.5 * scale, art, art);
-    plasmaTransfer(g, lead, companion, time);
-    g.drawImage(source, x - 96 * scale, y - 97.5 * scale, art, art);
-    g.restore();
-    g.canvas.midrathSource = sunsTexture;
-    return g.canvas;
-  }
-  function drawBodies(c, bodies, cover, moonTexture, sunsTexture, time = 0) {
-    const companion = bodies.find((body) => body.companion);
+  function drawBodies(c, bodies, cover, moonTexture, sunsTexture) {
     for (const body of bodies) {
       const { x, y, power, color, size, moon, lead } = body;
       c.save();
@@ -1153,46 +961,30 @@
         c.fillRect(x - size * 1.3, y - size * 1.3, size * 2.6, size * 2.6);
         c.restore();
       } else if (body.companion) {
-        // The fused sprite supplies Saphene's disc and hot core; it also needs
-        // its own compact blue corona instead of borrowing Mora's orange one.
-        const bloom = sunBloom(body, true, 88);
-        c.drawImage(bloom.canvas, x - bloom.reach, y - bloom.reach, bloom.reach * 2, bloom.reach * 2);
+        // The companion is part of the fused sprite and is drawn by the lead.
       } else if (lead && sunsTexture) {
         // One sprite for the contact binary. Measured on the 192px asset:
-        // Mora's white core is centred at (96, 97.5) with radius 27. The real
-        // plasma fan is split onto its own plate and drawn behind the stars.
-        const source = cleanSuns(sunsTexture);
+        // Mora's white core is centred at (96, 97.5) with radius 27.
         const scale = size / 27;
         const art = 192 * scale;
-        // Keep the 6485dcb coronal ratio, but put that bloom behind the live
-        // transfer so the plasma streams are not washed out. The sun bodies
-        // themselves are drawn after it.
-        const aura = sunAura(source, body);
+        c.drawImage(sunsTexture, x - 96 * scale, y - 97.5 * scale, art, art);
+        // The extracted corona is screen-blended over the sprite instead of
+        // hiding behind it, so its heat melts into the core and the lens bloom.
+        const aura = sunAura(sunsTexture, body);
         const k = aura.k;
         c.save();
         c.globalCompositeOperation = 'screen';
         c.drawImage(aura.canvas, x - 96 * scale * k, y - 97.5 * scale * k, 192 * scale * k, 192 * scale * k);
         c.restore();
+        // The diffuse halo and horizontal flare live with the sun, under the
+        // cloud banks, so thin cloud tints and veils them together. Only the
+        // internal ghost chain remains in the lens plate above the clouds.
         const glare = glareSprite(body);
-        const reach = 218;
+        const reach = size === 14 ? 213 : 256;
         c.save();
         c.globalCompositeOperation = 'screen';
         c.drawImage(glare, x - reach, y - reach, reach * 2, reach * 2);
         c.restore();
-        const bridge = plasmaBridge(sunsTexture);
-        if (bridge) {
-          const group = composeSunGroup(x, y, size, source, bridge, body, companion, time, sunsTexture);
-          c.drawImage(
-            group,
-            x - SUN_GROUP_SIZE / 2,
-            y - SUN_GROUP_SIZE / 2,
-            SUN_GROUP_SIZE,
-            SUN_GROUP_SIZE
-          );
-        } else {
-          plasmaTransfer(c, body, companion, time);
-          c.drawImage(source, x - 96 * scale, y - 97.5 * scale, art, art);
-        }
       } else {
         const bloom = sunBloom(body);
         c.drawImage(bloom.canvas, x - bloom.reach, y - bloom.reach, bloom.reach * 2, bloom.reach * 2);
@@ -2836,7 +2628,7 @@
       }
       if (moving) heavens(ctx, w, L, random(743));
       else ctx.drawImage(cache.backdrop, 0, 0, w, 720);
-      drawBodies(ctx, bodies, cover, moonTexture, sunsTexture, time);
+      drawBodies(ctx, bodies, cover, moonTexture, sunsTexture);
       if (cache.scatter) positionScattering(cache.scatter, w, sourceLights(w, hour, cover));
       const span = Math.max(w, 860);
       const flare=cover<.88&&bodies.length>0;
@@ -2893,14 +2685,7 @@
       // Diffuse the differently coloured discs through passing clouds.
       if (!winter) {
         for (const body of bodies) {
-          glow(
-            ctx,
-            body.x,
-            body.y,
-            178,
-            body.corona || body.color,
-            body.power * cover * (1 - cover) * 0.9
-          );
+          glow(ctx, body.x, body.y, 178, body.corona || body.color, body.power * cover * (1 - cover) * 0.9);
         }
       }
       const flash = lightning(ctx, w, storm, stormTime, still);
