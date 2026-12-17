@@ -951,7 +951,7 @@
     c.globalCompositeOperation = 'source-over';
     // The sprite already carries a rim; keep the extra layer as a small halo
     // rather than enlarging the hot core into a red disc.
-    const result = { canvas: c.canvas, k: 1.3 };
+    const result = { canvas: c.canvas, k: 1.65 };
     sunAuraCache.set(key, result);
     return result;
   }
@@ -965,9 +965,23 @@
     spread: 0.86 + lightningRandom() * 0.26,
     phase: lightningRandom() * 2 * PI,
     phase2: lightningRandom() * 2 * PI,
-    drift: 0.7 + lightningRandom() * 0.3,
+    drift: 0.045 + lightningRandom() * 0.035,
+    seed: Math.floor(lightningRandom() * 1e9),
     jitter: Array.from({ length: lightningSegments + 1 }, () => lightningRandom() - 0.5),
   }));
+  function valueNoise(x, seed) {
+    const i = Math.floor(x);
+    const f = x - i;
+    const fade = f * f * (3 - 2 * f);
+    const hash = (n) => {
+      let h = Math.imul((n + seed) ^ 0x9e3779b9, 0x85ebca6b);
+      h ^= h >>> 13;
+      h = Math.imul(h, 0xc2b2ae35);
+      h ^= h >>> 16;
+      return (h >>> 0) / 4294967296 - 0.5;
+    };
+    return hash(i) + (hash(i + 1) - hash(i)) * fade;
+  }
   function plasmaTransfer(c, lead, companion, time) {
     if (!companion || c.globalAlpha < 0.01) return;
     const base = c.globalAlpha;
@@ -977,11 +991,11 @@
     if (distance < 1) return;
     const fan = companion.size * 1.75;
     const passes = [
-      [15, [36, 110, 255], 0.06],
-      [9, [54, 140, 255], 0.18],
-      [4.6, [100, 185, 255], 0.55],
-      [2.4, [210, 240, 255], 0.85],
-      [1.4, [255, 255, 255], 0.96],
+      [18, [36, 110, 255], 0.05],
+      [10, [54, 140, 255], 0.16],
+      [5, [100, 185, 255], 0.38],
+      [2.5, [210, 240, 255], 0.6],
+      [1.4, [255, 255, 255], 0.78],
     ];
     c.save();
     c.translate(companion.x, companion.y);
@@ -989,17 +1003,18 @@
     c.globalCompositeOperation = 'source-over';
     c.lineCap = 'round';
     c.lineJoin = 'round';
+    c.filter = 'blur(0.6px)';
     const points = new Array(lightningSegments + 1);
     for (const bolt of lightningStrands) {
+      const slow = time * bolt.drift;
       for (let i = 0; i <= lightningSegments; i++) {
         const t = i / lightningSegments;
         const env = Math.sin(PI * t);
         const lane = bolt.lane * fan * bolt.spread * t;
-        const jag = bolt.jitter[i] * 3.0 * env;
-        const wave =
-          Math.sin(time * bolt.drift + i * 0.9 + bolt.phase) * 1.8 * env +
-          Math.sin(time * bolt.drift * 1.6 - i * 1.7 + bolt.phase2) * 1.1 * env;
-        points[i] = [t * distance, lane + jag + wave];
+        const jag = bolt.jitter[i] * 1.7 * env;
+        const n1 = valueNoise(t * 4.5 + slow + bolt.phase, bolt.seed) * 2.2 * env;
+        const n2 = valueNoise(t * 9 - slow * 0.7 + bolt.phase2, bolt.seed + 131) * 1.2 * env;
+        points[i] = [t * distance, lane + jag + n1 + n2];
       }
       for (const [width, color, alpha] of passes) {
         c.globalAlpha = base * alpha;
@@ -1011,6 +1026,7 @@
         c.stroke();
       }
     }
+    c.filter = 'none';
     c.restore();
   }
   // The sprite carries a painted bridge. Remove only that corridor, leaving
@@ -1102,6 +1118,49 @@
     sunCoreCache.set(texture, c.canvas);
     return c.canvas;
   }
+  // Hard sun and plasma layers are composed before the whole pair is faded.
+  // Applying opacity once to this single layer avoids the stream showing
+  // through a semi-transparent sun during rise and set.
+  const SUN_GROUP_SIZE = 240;
+  const SUN_GROUP_SCALE = 2;
+  const SUN_GROUP_PIXELS = SUN_GROUP_SIZE * SUN_GROUP_SCALE;
+  let sunGroupLayer;
+  function sunGroupContext() {
+    if (!sunGroupLayer) sunGroupLayer = buffer(SUN_GROUP_PIXELS, SUN_GROUP_PIXELS);
+    return sunGroupLayer;
+  }
+  function composeSunGroup(x, y, size, source, bridge, core, lead, companion, time, sunsTexture) {
+    const g = sunGroupContext();
+    const scale = size / 27;
+    const art = 192 * scale;
+    g.save();
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalAlpha = 1;
+    g.globalCompositeOperation = 'source-over';
+    g.clearRect(0, 0, SUN_GROUP_PIXELS, SUN_GROUP_PIXELS);
+    g.restore();
+    g.save();
+    g.globalAlpha = 1;
+    g.globalCompositeOperation = 'source-over';
+    g.setTransform(
+      SUN_GROUP_SCALE,
+      0,
+      0,
+      SUN_GROUP_SCALE,
+      (SUN_GROUP_SIZE / 2 - x) * SUN_GROUP_SCALE,
+      (SUN_GROUP_SIZE / 2 - y) * SUN_GROUP_SCALE
+    );
+    g.drawImage(bridge, x - 96 * scale, y - 97.5 * scale, art, art);
+    plasmaTransfer(g, lead, companion, time);
+    g.drawImage(source, x - 96 * scale, y - 97.5 * scale, art, art);
+    g.save();
+    g.globalCompositeOperation = 'screen';
+    g.drawImage(core, x - 96 * scale, y - 97.5 * scale, art, art);
+    g.restore();
+    g.restore();
+    g.canvas.midrathSource = sunsTexture;
+    return g.canvas;
+  }
   function drawBodies(c, bodies, cover, moonTexture, sunsTexture, time = 0) {
     const companion = bodies.find((body) => body.companion);
     for (const body of bodies) {
@@ -1146,21 +1205,32 @@
         c.drawImage(aura.canvas, x - 96 * scale * k, y - 97.5 * scale * k, 192 * scale * k, 192 * scale * k);
         c.restore();
         const glare = glareSprite(body);
-        const reach = 256;
+        const reach = 320;
         c.save();
         c.globalCompositeOperation = 'screen';
         c.drawImage(glare, x - reach, y - reach, reach * 2, reach * 2);
         c.restore();
         const bridge = plasmaBridge(sunsTexture);
-        if (bridge) c.drawImage(bridge, x - 96 * scale, y - 97.5 * scale, art, art);
-        plasmaTransfer(c, body, companion, time);
-        c.drawImage(source, x - 96 * scale, y - 97.5 * scale, art, art);
         const core = sunCoreOverlay(sunsTexture);
-        if (core) {
-          c.save();
-          c.globalCompositeOperation = 'screen';
-          c.drawImage(core, x - 96 * scale, y - 97.5 * scale, art, art);
-          c.restore();
+        if (bridge && core) {
+          const group = composeSunGroup(x, y, size, source, bridge, core, body, companion, time, sunsTexture);
+          c.drawImage(
+            group,
+            x - SUN_GROUP_SIZE / 2,
+            y - SUN_GROUP_SIZE / 2,
+            SUN_GROUP_SIZE,
+            SUN_GROUP_SIZE
+          );
+        } else {
+          if (bridge) c.drawImage(bridge, x - 96 * scale, y - 97.5 * scale, art, art);
+          plasmaTransfer(c, body, companion, time);
+          c.drawImage(source, x - 96 * scale, y - 97.5 * scale, art, art);
+          if (core) {
+            c.save();
+            c.globalCompositeOperation = 'screen';
+            c.drawImage(core, x - 96 * scale, y - 97.5 * scale, art, art);
+            c.restore();
+          }
         }
       } else {
         const bloom = sunBloom(body);
