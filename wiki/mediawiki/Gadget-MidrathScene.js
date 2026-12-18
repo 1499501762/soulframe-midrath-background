@@ -1214,13 +1214,22 @@
   // removed by the temporal matte. Keep the tower, woods and rock on one plane.
   function forest(c, w, img, L, frame) {
     const winter = !!frame;
-    const { scale, cx, cy } = winter
+    let { scale, cx, cy } = winter
       ? frame.mill
       : {
           scale: Math.min(1.53, 0.85 + w / 2850),
           cx: w * (w < 600 ? 0.777 : 0.8 + 0.065 * ease((innerWidth - 1450) / 520)),
           cy: w < 600 ? 267 : 247,
         };
+    // Apply the reading-mode corner scale to the grove geometry before it is
+    // rasterized. Scaling the clipped landscape layer afterwards would expose
+    // its left clip edge on narrow screens where the grove extends past x=0.
+    const reading = readingMode();
+    if (reading) {
+      scale *= READ_GROVE_SCALE;
+      cx = w + (cx - w) * READ_GROVE_SCALE;
+      cy = 720 + (cy - 720) * READ_GROVE_SCALE;
+    }
     const x = cx - (winter ? 800.75 : 640.5) * scale,
       y = cy - (winter ? 152.2 : 154.4) * scale;
     const width = (winter ? 1232 : 1200) * scale,
@@ -1258,7 +1267,7 @@
     c.globalCompositeOperation = 'source-atop';
     const haze = winter ? blend(L.haze, L.mid, 0.31).map((v) => v * (0.93 - 0.43 * L.night)) : L.haze;
     const air = winter ? 0.205 + 0.16 * L.clouds : 0.22;
-    c.fillStyle = gradient(c, cy - 130, cy + 245 * scale, [
+    c.fillStyle = gradient(c, cy - 130 * (reading ? READ_GROVE_SCALE : 1), cy + 245 * scale, [
       [0, rgb(haze, winter ? air + 0.045 : 0.35)],
       [0.31, rgb(haze, air)],
       [0.68, rgb(haze, winter ? air + 0.13 : 0.43)],
@@ -1486,15 +1495,7 @@
     }
     if (flash) glow(c, flash.start, 214, 488, [205, 223, 255], flash.strength * 0.68);
     c.restore();
-    const reading = readingMode();
-    if (reading) {
-      ctx.save();
-      ctx.translate(w, 720);
-      ctx.scale(READ_GROVE_SCALE, READ_GROVE_SCALE);
-      ctx.translate(-w, -720);
-    }
     ctx.drawImage(c.canvas, 0, 0, w, 720);
-    if (reading) ctx.restore();
   }
   function mill(c, { cx, cy, scale }, L, angle) {
     const ink = blend([19, 19, 23], L.haze, 0.285);
@@ -2498,6 +2499,7 @@
       const blooms = winter ? illuminate(lightTile(flowers), lights) : flowersLayer(grassTile(flowers));
       return {
         key,
+        reading: readingMode(),
         rest,
         fade,
         meadow: patches,
@@ -2547,7 +2549,13 @@
         (winter ? skyCover : Math.round(cover * 8));
       // During a scrub keep animating the sky at frame rate. Rate-limit only
       // expensive texture relighting, and always resolve the final setting.
-      if (!cache || group !== cache.group || (key !== cache.key && (!moving || now - lastBake >= 130))) {
+      const reading = readingMode();
+      if (
+        !cache ||
+        cache.reading !== reading ||
+        group !== cache.group ||
+        (key !== cache.key && (!moving || now - lastBake >= 130))
+      ) {
         cache = bake(w, hour, L, key);
         cache.group = group;
         lastBake = now;
@@ -2638,16 +2646,8 @@
         winterLandscape(ctx, cache, w, angle, flash, time, wind);
         if(flare)exposeLens(lens,bodies,w,cache.scatter,null,cache.landSurface.canvas);
       }else {
-        const reading = readingMode();
-        if (reading) {
-          ctx.save();
-          ctx.translate(w, 720);
-          ctx.scale(READ_GROVE_SCALE, READ_GROVE_SCALE);
-          ctx.translate(-w, -720);
-        }
         ctx.drawImage(cache.forest, 0, 0, w, 720);
         mill(ctx, cache.hub, L, angle);
-        if (reading) ctx.restore();
       }
       if (flakes > 0.005) {
         ctx.fillStyle = gradient(ctx, 180, 550, [

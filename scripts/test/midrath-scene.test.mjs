@@ -135,7 +135,7 @@ function optics() {
   return preview(
     source.replace(
       'window.MidrathPreview = {',
-      'window.MidrathPreview = {sourceLights,iceGrass,scattering,winterClouds,winterShelf,breathing,winterMill,exhale,groveLight,winterLandscape,lightsAt,advanceHour,drawBodies,positionScattering,canopy,crownBend,airAt,restPeriod,restBreath,winterFrame,shelfLip,'
+      'window.MidrathPreview = {sourceLights,iceGrass,forest,scattering,winterClouds,winterShelf,breathing,winterMill,exhale,groveLight,winterLandscape,lightsAt,advanceHour,drawBodies,positionScattering,canopy,crownBend,airAt,restPeriod,restBreath,winterFrame,shelfLip,'
     )
   );
 }
@@ -528,6 +528,82 @@ test('all 114 action frames loop on the same knee and the mill uses four capture
   }
   winterMill(c, { cx: 871, cy: 240, scale: 1, sail, haze: [155, 180, 195], air: 0.32 }, 1.3);
   assert.equal(vanes.length, 4);
+});
+test('reading-mode grove scale is applied to the geometry before the layer is clipped', () => {
+  const ctx = optics();
+  let reading = false;
+  ctx.innerWidth = 390;
+  ctx.document.documentElement.classList = {
+    contains: (name) => reading && name === 'sf-has-landscape',
+  };
+  const { forest, winterFrame } = ctx.MidrathPreview;
+  const w = (720 * 390) / 844;
+  const L = { top: [20, 30, 40], mid: [90, 100, 110], haze: [140, 150, 160], clouds: 0.1, night: 0 };
+  const img = { width: 616, height: 240 };
+  const run = (frame) => {
+    const calls = [];
+    const c = new Proxy(
+      {
+        drawImage(...args) {
+          calls.push(args);
+        },
+        createLinearGradient() {
+          return { addColorStop: noop };
+        },
+      },
+      { get: (obj, key) => obj[key] || noop }
+    );
+    const hub = forest(c, w, img, L, frame);
+    return { call: calls[0], hub };
+  };
+  for (const frame of [winterFrame(w, 390), null]) {
+    reading = false;
+    const base = run(frame);
+    reading = true;
+    const scaled = run(frame);
+    const S = 0.88;
+    assert.ok(base.call[1] < 0, 'the narrow-screen grove starts left of the viewport');
+    assert.ok(Math.abs(scaled.call[1] - (w + (base.call[1] - w) * S)) < 1e-6);
+    assert.ok(Math.abs(scaled.call[2] - (720 + (base.call[2] - 720) * S)) < 1e-6);
+    assert.ok(Math.abs(scaled.call[3] - base.call[3] * S) < 1e-6);
+    assert.ok(Math.abs(scaled.call[4] - base.call[4] * S) < 1e-6);
+    assert.ok(scaled.call[1] < 0 && scaled.call[1] + scaled.call[3] >= w);
+    assert.ok(Math.abs(scaled.hub.scale - base.hub.scale * S) < 1e-6);
+    assert.ok(Math.abs(scaled.hub.cx - (w + (base.hub.cx - w) * S)) < 1e-6);
+    assert.ok(Math.abs(scaled.hub.cy - (720 + (base.hub.cy - 720) * S)) < 1e-6);
+  }
+});
+test('reading-mode landscape is composited at full size without a second grove transform', () => {
+  const ctx = optics();
+  let reading = false;
+  ctx.document.documentElement.classList = {
+    contains: (name) => reading && name === 'sf-has-landscape',
+  };
+  const { winterLandscape } = ctx.MidrathPreview;
+  const c = [];
+  const layer = (name) =>
+    new Proxy(
+      {
+        canvas: { name },
+        scale: (...args) => c.push([name, 'scale', ...args]),
+        translate: (...args) => c.push([name, 'translate', ...args]),
+        drawImage: (...args) => c.push([name, 'drawImage', ...args]),
+        createLinearGradient: () => ({ addColorStop: noop }),
+        createRadialGradient: () => ({ addColorStop: noop }),
+      },
+      { get: (obj, key) => obj[key] || noop }
+    );
+  const ground = layer('ground');
+  const target = layer('ctx');
+  const hub = { cx: 1024, cy: 247, scale: 1.3, sail: {}, haze: [160, 176, 191], air: 0.21 };
+  const cache = { forest: {}, hub, scatter: null, landLights: [], landSurface: ground };
+  reading = true;
+  winterLandscape(target, cache, 1280, 0.5);
+  assert.ok(!c.some((call) => call[0] === 'ctx' && call[1] === 'scale'));
+  assert.deepEqual(
+    c.find((call) => call[0] === 'ctx' && call[1] === 'drawImage' && call[2] === ground.canvas),
+    ['ctx', 'drawImage', ground.canvas, 0, 0, 1280, 720]
+  );
 });
 test('winter breath starts on the exhale, disperses with wind and leaves the perch clear', () => {
   const { exhale } = optics().MidrathPreview;
