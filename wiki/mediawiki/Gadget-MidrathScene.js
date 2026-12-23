@@ -2679,6 +2679,17 @@
           cache.restScratch = buffer(ground.canvas.width, ground.canvas.height);
           cache.restScratch.canvas.className = 'sf-landscape-rest';
         }
+        // The midground grass continues to the right edge after scaling. Draw
+        // its winter shelf/soil base at the same extended width before the
+        // masked subject, so the ground stays continuous beneath those blades.
+        if (winter) {
+          if (!cache.restBase) {
+            cache.restBase = { ...cache.rest, parts: [], bird: null, motion: null };
+          }
+          subjectScale(ground, () =>
+            breathing(ground, cache.restBase, time, w / READ_SUBJECT_SCALE, wind)
+          );
+        }
         const temp = cache.restScratch;
         temp.setTransform(1, 0, 0, 1, 0, 0);
         temp.clearRect(0, 0, temp.canvas.width, temp.canvas.height);
