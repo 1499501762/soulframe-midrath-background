@@ -1933,7 +1933,7 @@
     tile.fillRect(0, 0, 182, 192);
     return tile.canvas;
   }
-  function winterBank(c, w, cache, time, wind) {
+  function winterBank(c, w, cache, time, wind, coverW = w) {
     const { rest, bank, flowers } = cache;
     const rand = random(375);
     const size = rest.size;
@@ -1942,7 +1942,7 @@
     // The two staggered rows are rooted just below the sloping rock. Keep
     // the far side lower and give the nearer blades room to leave gaps.
     for (let row = 0; row < 2; row++) {
-      for (let x = start + row * 53 * size; x < w + 105 * size; x += (68 + rand() * 56) * size) {
+      for (let x = start + row * 53 * size; x < coverW + 105 * size; x += (68 + rand() * 56) * size) {
         const h = size * (row ? 173 + rand() * 63 : 134 + rand() * 59);
         const y = shelfLip(rest, w, x) + h * (0.19 + rand() * 0.1);
         const gust = gustAt(time, x, 2.6 + row * 0.49);
@@ -1961,12 +1961,12 @@
     tuft(w - 155 * size, 194 * size, 1.47);
     c.globalAlpha = 1;
   }
-  function meadowWind(c, w, cache, time, wind) {
-    if (cache.rest.winter) return winterBank(c, w, cache, time, wind);
+  function meadowWind(c, w, cache, time, wind, coverW = w) {
+    if (cache.rest.winter) return winterBank(c, w, cache, time, wind, coverW);
     const rand = random(74),
       { cx, cy, scale } = cache.hub;
     for (let j = 0; j < 4; j++) {
-      for (let x = -40; x < w + 82; x += 32 + rand() * 35) {
+      for (let x = -40; x < coverW + 82; x += 32 + rand() * 35) {
         const y = cy + (157 + j * 32 + (cx - x) * 0.052 + rand() * 43 + Math.sin(x / 143) * 8) * scale;
         const s = (0.2 + rand() * 0.16 + 0.044 * j) * scale;
         const gust = gustAt(time, x, j);
@@ -2664,7 +2664,11 @@
       const fx = cache.scatter;
       const ground = fx || (flare&&bodies.some(b=>b.y+b.size>128)) ? cache.landSurface : ctx;
       if (ground!==ctx) ground.clearRect(-1, -1, w + 2, 722);
-      subjectScale(ground, () => meadowWind(ground, w, cache, time, wind));
+      // Reading mode scales this layer around the left edge. Extend the
+      // midground grass distribution so it still reaches the right edge
+      // after the subject-frame transform, without moving its fixed accents.
+      const midgroundWidth = readingMode() ? w / READ_SUBJECT_SCALE : w;
+      subjectScale(ground, () => meadowWind(ground, w, cache, time, wind, midgroundWidth));
       const readSubject = readingMode();
       if (!readSubject) {
         breathing(ground, cache.rest, time, w, wind);
