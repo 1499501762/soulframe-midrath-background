@@ -135,7 +135,7 @@ function optics() {
   return preview(
     source.replace(
       'window.MidrathPreview = {',
-      'window.MidrathPreview = {sourceLights,iceGrass,forest,scattering,winterClouds,winterShelf,breathing,winterMill,exhale,groveLight,winterLandscape,lightsAt,advanceHour,drawBodies,positionScattering,canopy,crownBend,airAt,restPeriod,restBreath,winterFrame,shelfLip,'
+      'window.MidrathPreview = {sourceLights,iceGrass,forest,scattering,winterClouds,winterShelf,breathing,winterMill,exhale,groveLight,winterLandscape,lightsAt,advanceHour,drawBodies,positionScattering,canopy,crownBend,airAt,restPeriod,restBreath,winterFrame,shelfLip,meadowWind,'
     )
   );
 }
@@ -604,6 +604,28 @@ test('reading-mode landscape is composited at full size without a second grove t
     c.find((call) => call[0] === 'ctx' && call[1] === 'drawImage' && call[2] === ground.canvas),
     ['ctx', 'drawImage', ground.canvas, 0, 0, 1280, 720]
   );
+});
+test('reading-mode midground grass extends beyond the scaled right edge', () => {
+  const { meadowWind, winterFrame } = optics().MidrathPreview;
+  const width = 1440;
+  const { rest } = winterFrame(width);
+  const cache = { rest: { ...rest, winter: true }, bank: [{}, {}], flowers: {} };
+  const rightmostRoot = (coverWidth) => {
+    const roots = [];
+    const c = new Proxy(
+      {
+        translate(x) {
+          roots.push(x);
+        },
+      },
+      { get: (target, key) => target[key] || noop }
+    );
+    meadowWind(c, width, cache, 0, 0, coverWidth);
+    return Math.max(...roots);
+  };
+  const needed = width / 0.86;
+  assert.ok(rightmostRoot(width) < needed, 'the unextended bank stops inside the scaled right edge');
+  assert.ok(rightmostRoot(needed) > needed, 'reading mode extends the bank past the scaled right edge');
 });
 test('winter breath starts on the exhale, disperses with wind and leaves the perch clear', () => {
   const { exhale } = optics().MidrathPreview;
